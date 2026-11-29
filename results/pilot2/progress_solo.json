@@ -1,0 +1,26 @@
+{
+ "qwen3vl8b": [
+  "latency_refit",
+  "factorial",
+  "collect",
+  "fit",
+  "stage3",
+  "validate",
+  "test",
+  "sweep"
+ ],
+ "internvl35-8b": [
+  "latency_refit",
+  "factorial",
+  "collect",
+  "fit",
+  "stage3",
+  "validate",
+  "test",
+  "sweep"
+ ],
+ "qwen3vl8b-thinking": [
+  "latency_refit",
+  "factorial"
+ ]
+}

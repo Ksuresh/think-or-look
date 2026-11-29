@@ -1,0 +1,57 @@
+# FINAL (Env-A) on Kaggle 2x T4. Headline results. Frozen code v6 (amendments A1-A10).
+# Seeds 0-19 were used in the pilot; they appear here ONLY in the calibration block (estimator fitting).
+# Validation and test seeds (40-79) are fresh: never seen during design.
+name: final
+out: /kaggle/working/results/final
+seed_from: /kaggle/working/results/pilot2     # caches only (never results)
+primary_allocator: allocator_probe_free       # A10 (pilot-informed, stated in the paper)
+cache: /kaggle/working/frames
+scenarios: [S1, S2, S3, S4, S5, S5D, S5D0, S5S, S6, S7, S8, S9, S10]
+seeds:                       # per scenario family; disjoint blocks
+  calibration: [0, 40]       # 40 seeds x 13 families = 520 episodes (pilot: 130)
+  validation: [40, 50]       # 130 episodes
+  test: [50, 80]             # 390 episodes per model (H8 power: 189 pooled episodes needed)
+  think_test: [50, 65]
+  sweep_test: [50, 65]       # H6 sweep (new perception per level = new model calls)       # Thinking factorial: first half of the test block (long generations)
+smoke_seeds: 3
+workers: 16                  # concurrent episodes (vLLM batches them)
+kappa: 1.0
+latency_n: 6               # sequential calls per scenario (x3 scenarios) for the latency model
+lam: {w: 1.0, t: 0.01, c: 0.0}
+perception: {name: perturbed, sigma_loc: 0.006, p_miss: 0.03, p_swap: 0.02}   # pilot values; Env-B statistics set the final ones
+detector: {kind: owlv2, threshold: 0.10, device: "cuda:0"}
+max_tokens: {direct: 128, cot: 768, think: 4096}   # think raised: 17% truncation at 3072 in the pilot
+factorial:
+  blocks: [test]             # characterization (C3) on fresh test seeds only
+  blocks_by_model: {qwen3vl8b-thinking: [think_test]}
+  obs: [single, multi]
+  repeats: 3
+  decoding:
+    default: [greedy, stoch1, vote5]
+    think: [stoch1]          # pilot: vote5 x ~1.5k-token thoughts would cost ~8 GPU-h alone
+models:
+  - name: qwen3vl8b
+    backend: openai
+    reasoning:
+      direct: {backend_args: {model_id: Qwen/Qwen3-VL-8B-Instruct, base_url: "http://localhost:8000/v1"}}
+      cot:    {backend_args: {model_id: Qwen/Qwen3-VL-8B-Instruct, base_url: "http://localhost:8000/v1"}}
+  - name: qwen3vl8b-thinking          # configuration-level comparison only (factorial)
+    backend: openai
+    reasoning:
+      think:  {backend_args: {model_id: Qwen/Qwen3-VL-8B-Thinking, base_url: "http://localhost:8000/v1"}}
+  - name: internvl35-8b
+    backend: openai
+    reasoning:
+      direct: {backend_args: {model_id: OpenGVLab/InternVL3_5-8B, base_url: "http://localhost:8000/v1"}}
+      cot:    {backend_args: {model_id: OpenGVLab/InternVL3_5-8B, base_url: "http://localhost:8000/v1"}}
+  # third family: add only after scripts/kaggle_model_check passes on Kaggle (see README_KAGGLE.md)
+delta_grid: [0.0, 0.01, 0.02, 0.05, 0.1, 0.2]   # allocator tie-break margin, chosen on validation (A7)
+tau_grid: [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+sweep:                       # H6 (test block, both arms); 5 levels
+  p_swap: [0.0, 0.05, 0.1, 0.2, 0.35]
+  policies: [allocator_probe_free, allocator, fixed_none, fixed_think, fixed_sample]
+  scenarios: [S5, S5D, S5S, S9, S1, S2, S3]
+  block: sweep_test          # H6 power 0.95 at 20 seeds in the pilot; 15 seeds keep the sweep affordable
+analysis: {delta_u: 0.05, delta_ll: 0.05, m_eq: 0.10, h8_margin: 0.10, n_grid: [20, 40, 80, 160], simulate: true}
+lam_sweep:                   # secondary: price of time (utility per second); main analysis uses lam.t = 0.01
+  t: [0.0, 0.01, 0.03, 0.05, 0.1]

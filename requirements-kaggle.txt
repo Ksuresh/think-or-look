@@ -1,0 +1,11 @@
+vllm>=0.11.0
+mujoco>=3.1
+transformers>=4.57
+scipy
+scikit-learn
+pandas
+pyyaml
+pillow
+requests
+tabulate
+pytest

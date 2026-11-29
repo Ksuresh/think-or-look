@@ -1,0 +1,33 @@
+# Local pipeline test with mock model AND mock detector. NOT results.
+name: mock
+out: results/mock
+cache: data/frames
+allow_mock: true
+scenarios: [S1, S2, S3, S4, S5, S5D, S5D0, S5S, S6, S7, S8, S9, S10]
+seeds: {calibration: [0, 6], validation: [6, 8], test: [8, 10]}
+smoke_seeds: 1
+workers: 6
+kappa: 1.0
+lam: {w: 1.0, t: 0.01, c: 0.0}
+perception: {name: perturbed, sigma_loc: 0.006, p_miss: 0.03, p_swap: 0.05}
+detector: {kind: mock, threshold: 0.3}
+max_tokens: {direct: 128, cot: 768, think: 3072}
+tau_grid: [0.4, 0.6, 0.8]
+factorial:
+  blocks: [test]
+  obs: [single, multi]
+  repeats: 2
+  decoding: {default: [greedy, stoch1, vote5], think: [stoch1]}
+models:
+  - name: mockA
+    backend: mock
+    reasoning:
+      direct: {backend_args: {p_correct: 0.6}}
+      cot:    {backend_args: {p_correct: 0.65}}
+  - name: mockB
+    backend: mock
+    reasoning:
+      direct: {backend_args: {p_correct: 0.55}}
+      cot:    {backend_args: {p_correct: 0.6}}
+sweep: {p_swap: [0.0, 0.1, 0.3], policies: [allocator, fixed_none, fixed_think], scenarios: [S5, S9, S1, S2]}
+analysis: {delta_u: 0.05, delta_ll: 0.05, m_eq: 0.10, n_grid: [20, 40], simulate: true}

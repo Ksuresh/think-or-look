@@ -1,0 +1,8 @@
+{
+ "model": "Qwen/Qwen3-VL-8B-Instruct",
+ "attempt": "default",
+ "flags": [],
+ "env": {},
+ "pid": 235,
+ "answer": "Red"
+}

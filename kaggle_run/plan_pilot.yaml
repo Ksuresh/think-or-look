@@ -1,0 +1,29 @@
+# Who runs what. Stages of one model run in this order; a later session resumes where it stopped.
+config: configs/kaggle_pilot.yaml
+accounts:
+  solo:                                # one account runs everything (default)
+    - model: qwen3vl8b
+      serve: Qwen/Qwen3-VL-8B-Instruct
+      stages: [latency_refit, factorial, collect, fit, stage3, validate, test, sweep]
+    - model: internvl35-8b
+      serve: OpenGVLab/InternVL3_5-8B
+      trust_remote_code: true
+      stages: [latency_refit, factorial, collect, fit, stage3, validate, test, sweep]
+    - model: qwen3vl8b-thinking
+      serve: Qwen/Qwen3-VL-8B-Thinking
+      max_model_len: 12288
+      stages: [latency_refit, factorial]
+  # optional split over two accounts (not needed now)
+  A:
+    - model: qwen3vl8b
+      serve: Qwen/Qwen3-VL-8B-Instruct
+      stages: [latency_refit, factorial, collect, fit, stage3, validate, test, sweep]
+    - model: qwen3vl8b-thinking
+      serve: Qwen/Qwen3-VL-8B-Thinking
+      max_model_len: 12288
+      stages: [latency_refit, factorial]
+  B:
+    - model: internvl35-8b
+      serve: OpenGVLab/InternVL3_5-8B
+      trust_remote_code: true
+      stages: [latency_refit, factorial, collect, fit, stage3, validate, test, sweep]

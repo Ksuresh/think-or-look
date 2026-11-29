@@ -1,0 +1,9 @@
+{
+ "H1": 253,
+ "H2": 429,
+ "H3": 8,
+ "H4": 130,
+ "H8": 189,
+ "pilot_seeds_per_family": 20,
+ "note": "n = episodes (scene x seed) per contrast at alpha/8 two-sided, 80% power (H8: sqrt(0.8) per test). Simulation entries give power at each n; pick the smallest n with power >= 0.8."
+}

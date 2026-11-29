@@ -1,0 +1,1 @@
+{"stages": ["fit", "stage3", "validate", "test", "sweep"], "models": ["qwen3vl8b", "internvl35-8b"]}

@@ -1,0 +1,14 @@
+# local / mock runs (no vLLM)
+mujoco>=3.1
+numpy
+scipy
+scikit-learn
+pandas
+pyyaml
+pillow
+requests
+tabulate
+pytest
+# real detector / HF backend
+torch
+transformers>=4.57
