@@ -1,1 +1,1 @@
-v8 2026-11-30 ENV-B (scanned objects, head camera, OWLv2 detector perception; families B1 B2 B3 B4 B5 B9) + v7.1 ENV-A unchanged
+v8.1 2026-11-30 ENV-B: detection post-processing (drop part-of-object boxes, merge repeats within 4 cm, drop table-surface boxes); ENV-A unchanged

@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np  # noqa: E402
 
 from tol.detector import Owlv2Detector  # noqa: E402
-from tol.envb import ENVB_FAMILIES  # noqa: E402
+from tol.envb import ENVB_FAMILIES, QUERIES  # noqa: E402
 from tol.scenarios import make_episode  # noqa: E402
 from tol.world import Perception, PerceptionConfig, capture  # noqa: E402
 
@@ -61,8 +61,10 @@ def main():
             st["target_top"] += ep.target in f0.tag_truth.values()
             st["target_side"] += ep.target in f1.tag_truth.values()
             st["n"] += 1
-            for tag, f in (("top", f0), ("side", f1)):
+            for tag, f, tf in (("top", f0, t0), ("side", f1, t1)):
                 shutil.copy(f.path, out / "img" / f"{ep.key}_{tag}.png")
+                raw, _ = perc.detector.multi_boxes(tf.raw_path, QUERIES)       # cached: raw proposals, for offline tuning
+                (out / "img" / f"{ep.key}_{tag}_boxes.json").write_text(json.dumps(raw))
         e = st.pop("err")
         res[fam] = dict(st, recall=st["tagged"] / max(st["objects"], 1), fp_rate=st["fp"] / max(st["tags"], 1),
                         loc_err_median=float(np.median(e)) if e else None,
@@ -72,6 +74,9 @@ def main():
               f"id {r['id_consistency']:.2f}  target tagged top {r['target_top']}/{r['n']} side {r['target_side']}/{r['n']}",
               flush=True)
     (out / "envb_check.json").write_text(json.dumps(res, indent=1))
+    shutil.copy(out / "envb_check.json", out / "img" / "envb_check.json")
+    if (out / "detector_cache.jsonl").exists():
+        shutil.copy(out / "detector_cache.jsonl", out / "img" / "detector_cache.jsonl")
     shutil.make_archive(str(out.parent / "envb_check"), "zip", out, "img")
     print(f"wrote {out}/envb_check.json and {out.parent}/envb_check.zip")
 

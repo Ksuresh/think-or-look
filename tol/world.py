@@ -194,6 +194,30 @@ class Perception:
         return ObsFrame(tf.cam, tf.t, tf.memory, str(path), tf.raw_path, tags, tag_px, tag_truth, h, tag_truth_pos, tag_vis)
 
 
+TABLE_Z = 0.006          # m: a back-projected box centre below this height lies on the bare table
+CONTAIN = 0.6            # a box with >= this fraction of its area inside a stronger box is a part of it
+MERGE_D = 0.04           # m: detections closer than this on the table are the same object
+
+
+def dedup_detections(dets):
+    """Standard detector post-processing (ENV-B): strongest first; drop part-of-object boxes (mostly inside a
+    stronger box) and repeated detections of one object (back-projected within MERGE_D of a stronger one)."""
+    kept = []
+    for d in sorted(dets, key=lambda d: -d["score"]):
+        x0, y0, x1, y1 = d["box"]
+        area = max((x1 - x0) * (y1 - y0), 1e-6)
+        dup = False
+        for k in kept:
+            a0, b0, a1, b1 = k["box"]
+            inter = max(0.0, min(x1, a1) - max(x0, a0)) * max(0.0, min(y1, b1) - max(y0, b0))
+            if inter / area >= CONTAIN or np.hypot(*np.subtract(d["xy"], k["xy"])) < MERGE_D:
+                dup = True
+                break
+        if not dup:
+            kept.append(d)
+    return kept
+
+
 def _observe_detector(self, ep: Episode, tf: TruthFrame, role: str, prev: ObsFrame | None = None) -> ObsFrame:
     """ENV-B perception: detector boxes -> tags at box centres; world position by back-projecting the box
     centre with the median depth inside the central half of the box; identities carried from prev by
@@ -226,11 +250,14 @@ def _observe_detector(self, ep: Episode, tf: TruthFrame, role: str, prev: ObsFra
         p = backproject(cu, cv, dz, pose["pos"], pose["mat"], pose["fovy"], pose["size"])
         if abs(p[0]) > 0.6 or abs(p[1]) > 0.45 or p[2] > 0.35:      # off the table: not an object on it
             continue
+        if p[2] < TABLE_Z:                                            # the box centre sees the bare table
+            continue
         ids = omap[qy0:qy1, qx0:qx1].ravel()
         ids = ids[ids >= 0]
         oid = int(np.bincount(ids).argmax()) if len(ids) else None
         dets.append(dict(px=(float(cu), float(cv)), xy=(float(p[0]), float(p[1])), oid=oid,
-                         area=float((x1 - x0) * (y1 - y0))))
+                         area=float((x1 - x0) * (y1 - y0)), box=(x0, y0, x1, y1), score=float(b.get("score", 0.0))))
+    dets = dedup_detections(dets)
     cur = {i: d["xy"] for i, d in enumerate(dets)}
     label = {}
     if prev is not None:

@@ -84,3 +84,13 @@ def test_detector_tracking_keeps_identity_across_views():
             tot += 1
             ok += f0.tag_truth[k] == f1.tag_truth[k]
     assert tot > 10 and ok / tot > 0.9
+
+
+def test_dedup_drops_parts_and_repeats():
+    from tol.world import dedup_detections
+    big = dict(box=(100, 100, 200, 300), xy=(0.0, 0.0), score=0.6)
+    part = dict(box=(110, 120, 190, 180), xy=(0.01, 0.0), score=0.5)        # inside the big box
+    repeat = dict(box=(300, 300, 340, 340), xy=(0.02, 0.01), score=0.4)     # elsewhere in image, same place on table
+    other = dict(box=(400, 100, 460, 160), xy=(0.30, 0.10), score=0.3)
+    kept = dedup_detections([part, other, big, repeat])
+    assert [k["score"] for k in kept] == [0.6, 0.3]
