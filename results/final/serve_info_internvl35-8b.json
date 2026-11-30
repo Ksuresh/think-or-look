@@ -1,0 +1,8 @@
+{
+ "model": "OpenGVLab/InternVL3_5-8B",
+ "attempt": "default",
+ "flags": [],
+ "env": {},
+ "pid": 234,
+ "answer": "red"
+}
