@@ -1,0 +1,52 @@
+# ENV-B runs (code v8): you = A (Qwen), friend = B (InternVL).
+config: configs/kaggle_envb.yaml
+accounts:
+  A:
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    stages:
+    - latency_refit
+    - factorial
+    - collect
+    - fit
+    - stage3
+    - validate
+    - test
+    - lamsweep
+  B:
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    trust_remote_code: true
+    stages:
+    - latency_refit
+    - factorial
+    - collect
+    - fit
+    - stage3
+    - validate
+    - test
+    - lamsweep
+  solo:
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    stages:
+    - latency_refit
+    - factorial
+    - collect
+    - fit
+    - stage3
+    - validate
+    - test
+    - lamsweep
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    trust_remote_code: true
+    stages:
+    - latency_refit
+    - factorial
+    - collect
+    - fit
+    - stage3
+    - validate
+    - test
+    - lamsweep

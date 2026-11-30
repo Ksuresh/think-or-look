@@ -69,6 +69,38 @@ class Owlv2Detector:
         return [dict(box=[float(v) for v in b], score=float(sc))
                 for b, sc in zip(xyxy.cpu().tolist(), scores[keep].cpu().tolist())]
 
+    def multi_boxes(self, raw_path: str, queries):
+        """All queries in one forward pass (ENV-B object proposals); score = best query per box."""
+        from PIL import Image
+        qs = list(queries)
+        key = hashlib.sha256(Path(raw_path).read_bytes() + ("|multi|" + "|".join(qs)).encode()).hexdigest()
+        hit = self.cache.get(key)
+        if hit is not None:
+            return hit["boxes"], hit["seconds"]
+        img = Image.open(raw_path).convert("RGB")
+        with self.lock:
+            t0 = time.perf_counter()
+            boxes = self._forward_multi(img, qs)
+            secs = time.perf_counter() - t0
+        self.cache.put(key, dict(boxes=boxes, seconds=secs))
+        return boxes, secs
+
+    def _forward_multi(self, img, qs):
+        torch = self.torch
+        inputs = self.proc(text=[[f"a photo of a {q}" for q in qs]], images=img, return_tensors="pt")
+        inputs = {k: (v.to(self.device, self.dtype) if v.is_floating_point() else v.to(self.device)) for k, v in inputs.items()}
+        with torch.inference_mode():
+            out = self.model(**inputs)
+        logits = out.logits[0].float()
+        boxes = out.pred_boxes[0].float()
+        sc, lab = torch.sigmoid(logits).max(dim=-1)
+        keep = sc >= 0.05
+        side = float(max(img.size))
+        cx, cy, w, h = boxes[keep].unbind(-1)
+        xyxy = torch.stack([(cx - w / 2) * side, (cy - h / 2) * side, (cx + w / 2) * side, (cy + h / 2) * side], -1)
+        return [dict(box=[float(v) for v in b], score=float(s), label=qs[int(l)])
+                for b, s, l in zip(xyxy.cpu().tolist(), sc[keep].cpu().tolist(), lab[keep].cpu().tolist())]
+
     def boxes(self, raw_path: str, phrase: str):
         from PIL import Image
         key = hashlib.sha256(Path(raw_path).read_bytes() + ("|" + phrase).encode()).hexdigest()

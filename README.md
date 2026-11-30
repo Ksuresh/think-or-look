@@ -3,7 +3,7 @@
 Code and results for *Think More or Look Again? Understanding Inference-Time Scaling under Physical
 Uncertainty in Robotic Agents* (protocol V5.4 + amendments A1–A10, see `AMENDMENTS.md`).
 
-Frozen code version for the final runs: **v7** (`kaggle_run/CODE_VERSION`). Every file under `results/final/`
+Frozen code version for the final ENV-A runs: **v7** (v8 adds ENV-B and leaves ENV-A unchanged) (`kaggle_run/CODE_VERSION`). Every file under `results/final/`
 was produced by v7 with `configs/kaggle_final.yaml`.
 
 ## Pipeline
@@ -62,4 +62,7 @@ results/final/analysis/         contrasts.json (H1-H8 + Holm), tables.md, lam_sw
   (contrasts.json, tables.md, lam_sweep.json); `python scripts/robustness.py results/final` adds
   robustness.json (episode bootstrap, sign-flip permutation, mixed-effects and GEE regressions; needs statsmodels).
 - Paper: `paper/main.tex` (v7), `paper/think_or_look_v7.pdf`; revision notes in `paper/REVISION_NOTES_v7.md`.
-- Planned: leave-one-scenario-out; ENV-B (scanned objects, detector-based perception).
+- ENV-B (code v8): `tol/envb.py`, `assets/gso/` (35 Google Scanned Objects), `configs/kaggle_envb.yaml`,
+  `kaggle_run/plan_envb.yaml` (notebook: `PLAN = 'kaggle_run/plan_envb.yaml'`), detector check
+  `scripts/check_envb.py`. Local test: `configs/mock_envb.yaml`, `tests/test_envb.py`.
+- Planned: leave-one-scenario-out.

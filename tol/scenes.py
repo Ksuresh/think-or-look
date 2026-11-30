@@ -82,6 +82,8 @@ class SceneSpec:
     objects: list = field(default_factory=list)
     shelves: list = field(default_factory=list)
     belt: tuple | None = None   # (y_center, half_width) of a dark conveyor strip
+    env: str = "A"              # "A" tabletop primitives | "B" scanned objects (tol/envb.py)
+    view: object = None         # ENV-B per-episode camera/light randomization (envb.EnvBView)
 
     def to_dict(self):
         return asdict(self)
@@ -160,7 +162,11 @@ class SceneRenderer:
     def __init__(self, spec: SceneSpec, size: int = IMG):
         self.spec = spec
         self.size = size
-        self.model = mujoco.MjModel.from_xml_string(build_xml(spec))
+        if spec.env == "B":
+            from .envb import build_xml_b
+            self.model = mujoco.MjModel.from_xml_string(build_xml_b(spec))
+        else:
+            self.model = mujoco.MjModel.from_xml_string(build_xml(spec))
         self.data = mujoco.MjData(self.model)
         self.renderer = mujoco.Renderer(self.model, size, size)
 
@@ -187,6 +193,24 @@ class SceneRenderer:
         u = self.size / 2 + f * pc[0] / (-pc[2])
         v = self.size / 2 - f * pc[1] / (-pc[2])
         return float(u), float(v)
+
+    def depth_and_oidmap(self, cam: str):
+        """Metric depth image and a per-pixel object-id map (-1: no object). ENV-B perception/scoring only."""
+        self.renderer.enable_depth_rendering()
+        self.renderer.update_scene(self.data, camera=cam)
+        depth = self.renderer.render().copy()
+        self.renderer.disable_depth_rendering()
+        self.renderer.enable_segmentation_rendering()
+        self.renderer.update_scene(self.data, camera=cam)
+        seg = self.renderer.render()[..., 0].copy()
+        self.renderer.disable_segmentation_rendering()
+        omap = np.full(seg.shape, -1, np.int16)
+        for o in self.spec.objects:
+            omap[seg == self.model.geom(f"g{o.oid}").id] = o.oid
+        cid = self.model.camera(cam).id
+        pose = dict(pos=self.data.cam_xpos[cid].tolist(), mat=self.data.cam_xmat[cid].tolist(),
+                    fovy=float(self.model.cam_fovy[cid]), size=self.size)
+        return depth, omap, pose
 
     def render(self, cam: str, min_px: int = 30):
         """Return (rgb image, {oid: visible_pixels}, {oid: (u, v)})."""

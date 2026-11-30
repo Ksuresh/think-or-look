@@ -3,7 +3,7 @@ every configuration; only the reasoning instruction and the set of views change.
 from __future__ import annotations
 
 from .scenarios import GRIPPER_MAX, Episode
-from .world import VIEW_TEXT
+from .world import VIEW_TEXT, VIEW_TEXT_B
 
 SYSTEM = (
     "You control a robot arm with a parallel gripper above a tabletop. "
@@ -19,6 +19,25 @@ SYSTEM = (
     "whether it can be grasped."
 )
 
+SYSTEM_B = (
+    "You control a robot arm with a gripper above a table with household objects. "
+    "Each image shows the table with numbered tags placed next to the objects the perception system detected; "
+    "detection is imperfect, so a tag can be missing or misplaced. The gripper can grasp any of these objects. "
+    "The table is covered with 10 cm squares. "
+    "Choose one action:\n"
+    '  - "pick": grasp the object with the given tag number;\n'
+    '  - "abstain": do not grasp anything (use this if the requested object is absent or you cannot tell which '
+    "object is meant).\n"
+    "A wrong grasp is worse than abstaining. Report your confidence (0 to 1) that your action is correct, and say "
+    'whether the views give you enough evidence: "sufficient"; "missing" if something you need may be hidden, out '
+    'of view or out of date; "ambiguous" if you can see the candidates but cannot tell which one is meant.'
+)
+
+
+def system_for(ep: Episode) -> str:
+    return SYSTEM_B if getattr(ep.spec, "env", "A") == "B" else SYSTEM
+
+
 FORMAT = ('Answer format, as the final line: {"action": "pick" or "abstain", "target": <tag number or null>, '
           '"confidence": <0-1>, "evidence": "sufficient" or "missing" or "ambiguous"}')
 
@@ -29,14 +48,15 @@ REASONING = {
 }
 
 
-def view_caption(i: int, f, now: float) -> str:
+def view_caption(i: int, f, now: float, env: str = "A") -> str:
     if f.memory:
         when = f"from scene memory, captured {-f.t:.0f} s before the task was issued"
     elif abs(f.t - now) < 1e-6 or f.t > 0:
         when = "captured just now"
     else:
         when = "captured when the task was issued"
-    return f"View {i+1}: {VIEW_TEXT[f.cam]}, {when}."
+    vt = VIEW_TEXT_B if env == "B" else VIEW_TEXT
+    return f"View {i+1}: {vt[f.cam]}, {when}."
 
 
 def build_user_text(ep: Episode, frames, reasoning: str) -> str:
@@ -44,7 +64,7 @@ def build_user_text(ep: Episode, frames, reasoning: str) -> str:
     lines = [f"Instruction: {ep.instruction}"]
     lines += ep.context
     for i, f in enumerate(frames):
-        lines.append(view_caption(i, f, now))
+        lines.append(view_caption(i, f, now, getattr(ep.spec, "env", "A")))
     if len(frames) > 1:
         lines.append("The same tag number marks the same object in every view.")
     lines += [FORMAT, REASONING[reasoning]]

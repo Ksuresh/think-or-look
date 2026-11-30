@@ -136,7 +136,7 @@ class Stage2:
 
 def _memory_key(key: str) -> bool:
     """Episodes whose decision frame is a memory frame (by scenario family)."""
-    return key.split("-")[0] in ("S4", "S10")
+    return key.split("-")[0] in ("S4", "S10", "B4")
 
 
 class Estimators:

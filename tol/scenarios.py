@@ -400,6 +400,9 @@ BELT_SPEEDS = {                       # m/s
 
 
 def make_episode(scenario: str, seed: int, **kw) -> Episode:
+    if scenario.startswith("B"):                              # ENV-B families (tol/envb.py)
+        from .envb import make_episode_b
+        return make_episode_b(scenario, seed)
     # string seeds are stable across Python processes (unlike hash())
     gen_key = "S5D" if scenario == "S5D0" else scenario      # S5D0 = identical scene, belt stopped
     rng = random.Random(f"{gen_key}:{seed}")

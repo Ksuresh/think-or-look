@@ -137,6 +137,26 @@ def get_backend(cfg, model_name, reasoning, spec, kind):
     return _BACKENDS[key]
 
 
+_BOX_DETECTOR = None
+
+
+def make_perception(cfg, perception_cfg):
+    """Perception for the configured environment. ENV-B (cfg env: B) uses detector boxes (OWLv2, or the
+    test-only mock box detector when the config's detector kind is mock)."""
+    global _BOX_DETECTOR
+    p = Perception(perception_cfg, cfg["cache"])
+    if cfg.get("env", "A") == "B":
+        if _BOX_DETECTOR is None:
+            if cfg.get("detector", {}).get("kind", "owlv2") == "owlv2":
+                _BOX_DETECTOR = get_detector(cfg)
+            else:
+                from .envb import MockBoxDetector
+                _BOX_DETECTOR = MockBoxDetector(allow_mock=cfg.get("allow_mock", False))
+        p.detector = _BOX_DETECTOR
+        p.box_threshold = float(cfg.get("envb", {}).get("box_threshold", 0.15))
+    return p
+
+
 def build_ctx(cfg, model_name, perception_cfg, est=None, final_mode="full"):
     m = next(mm for mm in cfg["models"] if mm["name"] == model_name)
     backends, ids = {}, {}
@@ -145,10 +165,11 @@ def build_ctx(cfg, model_name, perception_cfg, est=None, final_mode="full"):
     lm = LatencyModel.load(Path(cfg["out"]) / "latency_model.json")
     lam = cfg.get("lam", {})
     return Ctx(model=model_name, backends=backends, model_ids=ids, max_tokens=cfg["max_tokens"],
-               perception=Perception(perception_cfg, cfg["cache"]), cache_dir=cfg["cache"],
+               perception=make_perception(cfg, perception_cfg), cache_dir=cfg["cache"],
                detector=get_detector(cfg), det_threshold=cfg.get("detector", {}).get("threshold", DEFAULT_THRESHOLD),
                latency=lm, kappa=float(cfg.get("kappa", 1.0)), est=est, lam_w=lam.get("w", 1.0),
-               lam_t=lam.get("t", 0.01), lam_c=lam.get("c", 0.0), final_mode=final_mode)
+               lam_t=lam.get("t", 0.01), lam_c=lam.get("c", 0.0), final_mode=final_mode,
+               grasp_r=float(cfg.get("envb", {}).get("grasp_r", 0.05) if cfg.get("env", "A") == "B" else 0.03))
 
 
 def perturbed(cfg):
@@ -235,7 +256,8 @@ def stage_latency(cfg, model, n_per=12):
     """Sequential (one request at a time) calls to fit the latency model; never run concurrently."""
     ctx = build_ctx(cfg, model, CLEAN, final_mode="raw")
     path = Path(cfg["out"]) / "latency_calls.jsonl"
-    eps = [make_episode(s, sd) for s in ("S1", "S3", "S5") for sd in range(100, 100 + n_per)]
+    fams = ("B1", "B3", "B5") if cfg.get("env", "A") == "B" else ("S1", "S3", "S5")
+    eps = [make_episode(s, sd) for s in fams for sd in range(100, 100 + n_per)]
     for r in ctx.backends:
         dec = "greedy" if r != "think" else "stoch1"
         for i, ep in enumerate(eps):
@@ -556,7 +578,7 @@ def stage_test(cfg, model, shard, workers):
 
 def measure_eps(cfg, pc, n_seeds=None):
     """Swap rate at hand-offs for perception config pc, measured on calibration scenes (no model calls)."""
-    perc = Perception(pc, cfg["cache"])
+    perc = make_perception(cfg, pc)
     sw = tot = 0
     for ep in episodes(cfg, ["calibration"]):
         _, f0 = initial_frames(ep, perc, cfg["cache"])

@@ -41,6 +41,7 @@ class Ctx:
     lam_c: float = 0.0             # per 1k tokens
     final_mode: str = "full"       # full | no_rc | raw
     validity_mode: str = "prob"    # prob | det
+    grasp_r: float = 0.03          # validity tolerance r (ENV-B: larger objects, surface grasp points)
 
 
 @dataclass
@@ -173,7 +174,7 @@ class SimEnv:
         if self.ctx.validity_mode == "det":
             return rho_geo_deterministic(v, delays, memory_age)
         prior = getattr(est, "speed_prior", None) if est is not None else None
-        return rho_geo(v, self.sigma, delays, memory_age, h, prior=prior)
+        return rho_geo(v, self.sigma, delays, memory_age, h, r=self.ctx.grasp_r, prior=prior)
 
     def eta_features(self, k, frame):
         est_feats = __import__("tol.validity", fromlist=["Detectability"]).Detectability.features

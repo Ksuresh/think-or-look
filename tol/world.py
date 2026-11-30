@@ -38,6 +38,7 @@ MEMORY_GATE = 0.05     # m, position gate for associating memory-frame tags with
 GRASP_RADIUS = 0.03
 MIN_PX = 30
 VIEW_TEXT = {"top": "overhead camera", "side": "low side camera (re-positioned to look under and around objects)"}
+VIEW_TEXT_B = {"top": "head camera", "side": "camera on the far side of the table (re-positioned to look behind objects)"}
 
 
 @dataclass
@@ -90,6 +91,11 @@ def capture(ep: Episode, cam: str, t: float, cache_dir: Path, memory: bool = Fal
         rend = SceneRenderer(ep.spec)
         rend.set_time(0.0 if memory else t, memory_phase=memory)
         rgb, vis, centers = rend.render(cam, min_px=MIN_PX)
+        if ep.spec.env == "B":
+            depth, omap, pose = rend.depth_and_oidmap(cam)
+            np.save(cache / f"{stem}_depth.npy", depth.astype(np.float32))
+            np.save(cache / f"{stem}_oid.npy", omap)
+            (cache / f"{stem}_cam.json").write_text(json.dumps(pose))
         rend.close()
         Image.fromarray(rgb).save(raw)
         pos = {}
@@ -119,6 +125,8 @@ class Perception:
     def observe(self, ep: Episode, tf: TruthFrame, role: str, prev: ObsFrame | None = None) -> ObsFrame:
         """role identifies the frame's purpose (e.g. 'motion', 'decision', 'look', 'rc'); prev is the
         observed frame the tracker hands identities over from (None for the first frame)."""
+        if ep.spec.env == "B":
+            return self.observe_detector(ep, tf, role, prev)
         c, rng = self.cfg, self._rng(ep, tf, role)
         detected = [oid for oid in sorted(tf.centers) if rng.random() >= c.p_miss]
         # labels: the tracker carries each object's tag over from prev (so an earlier swap persists);
@@ -186,6 +194,81 @@ class Perception:
         return ObsFrame(tf.cam, tf.t, tf.memory, str(path), tf.raw_path, tags, tag_px, tag_truth, h, tag_truth_pos, tag_vis)
 
 
+def _observe_detector(self, ep: Episode, tf: TruthFrame, role: str, prev: ObsFrame | None = None) -> ObsFrame:
+    """ENV-B perception: detector boxes -> tags at box centres; world position by back-projecting the box
+    centre with the median depth inside the central half of the box; identities carried from prev by
+    nearest-position assignment (Hungarian, TRACK_GATE). Simulator state is used only for tag_truth."""
+    from .envb import QUERIES, TRACK_GATE, assign, backproject, owl_proposals
+    stem = Path(tf.raw_path).name[:-len("_raw.png")]
+    base = Path(tf.raw_path).parent
+    depth = np.load(base / f"{stem}_depth.npy")
+    omap = np.load(base / f"{stem}_oid.npy")
+    pose = json.loads((base / f"{stem}_cam.json").read_text())
+    det = self.detector
+    if det is None:
+        raise RuntimeError("ENV-B perception needs a detector (Perception.detector)")
+    if getattr(det, "name", "") == "mock_boxes":
+        boxes, _ = det.proposals(tf.raw_path, QUERIES, seg_path=str(base / f"{stem}_oid.npy"))
+    else:
+        boxes, _ = owl_proposals(det, tf.raw_path, QUERIES, threshold=self.box_threshold)
+    H, W = depth.shape
+    dets = []
+    for b in boxes:
+        x0, y0, x1, y1 = b["box"]
+        x0, x1 = max(0, x0), min(W - 1, x1)
+        y0, y1 = max(0, y0), min(H - 1, y1)
+        if x1 - x0 < 4 or y1 - y0 < 4:
+            continue
+        cu, cv = (x0 + x1) / 2, (y0 + y1) / 2
+        qx0, qx1 = int(cu - (x1 - x0) / 4), int(cu + (x1 - x0) / 4) + 1
+        qy0, qy1 = int(cv - (y1 - y0) / 4), int(cv + (y1 - y0) / 4) + 1
+        dz = float(np.median(depth[qy0:qy1, qx0:qx1]))
+        p = backproject(cu, cv, dz, pose["pos"], pose["mat"], pose["fovy"], pose["size"])
+        if abs(p[0]) > 0.6 or abs(p[1]) > 0.45 or p[2] > 0.35:      # off the table: not an object on it
+            continue
+        ids = omap[qy0:qy1, qx0:qx1].ravel()
+        ids = ids[ids >= 0]
+        oid = int(np.bincount(ids).argmax()) if len(ids) else None
+        dets.append(dict(px=(float(cu), float(cv)), xy=(float(p[0]), float(p[1])), oid=oid,
+                         area=float((x1 - x0) * (y1 - y0))))
+    cur = {i: d["xy"] for i, d in enumerate(dets)}
+    label = {}
+    if prev is not None:
+        label = assign(prev.tags, cur, TRACK_GATE)            # det index -> previous tag
+    rng = random.Random(f"{ep.key}|tags")
+    pool = list(range(1, 60))
+    rng.shuffle(pool)
+    used = set(label.values()) | (set(prev.tags) if prev is not None else set())
+    for i in range(len(dets)):
+        if i not in label:
+            while pool and pool[-1] in used:
+                pool.pop()
+            k = pool.pop() if pool else 100 + i
+            label[i] = k
+            used.add(k)
+    tags, tag_px, tag_truth, tag_truth_pos, tag_vis = {}, {}, {}, {}, {}
+    pos_true = {o.oid: o.xy_at(0.0 if tf.memory else tf.t, memory_phase=tf.memory) for o in ep.spec.objects}
+    for i, d in enumerate(dets):
+        k = label[i]
+        tags[k], tag_px[k], tag_vis[k] = d["xy"], d["px"], d["area"]
+        if d["oid"] is not None:
+            tag_truth[k] = d["oid"]
+            tag_truth_pos[k] = tuple(float(v) for v in pos_true[d["oid"]])
+    out_dir = self.cache_dir / ep.key / "obs"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    lab = hashlib.sha256(json.dumps(sorted((int(k), list(map(int, v))) for k, v in tag_px.items())).encode())
+    path = out_dir / f"{Path(tf.raw_path).stem}_{self.cfg.name}_{role}_{lab.hexdigest()[:10]}.png"
+    if not path.exists():
+        draw_marks(np.asarray(Image.open(tf.raw_path)), tag_px).save(path)
+    h = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+    return ObsFrame(tf.cam, tf.t, tf.memory, str(path), tf.raw_path, tags, tag_px, tag_truth, h, tag_truth_pos, tag_vis)
+
+
+Perception.observe_detector = _observe_detector
+Perception.detector = None
+Perception.box_threshold = 0.15
+
+
 def initial_frames(ep: Episode, perc: Perception, cache_dir: Path):
     """Front-end at t = 0: two overhead frames DT_F apart (motion estimation) and the decision frame.
     For a memory frame both come from memory. Returns (motion_frame, decision_frame)."""
@@ -219,6 +302,20 @@ def rc_frame(ep: Episode, perc: Perception, cam: str, t: float, prev: ObsFrame, 
 
 # ---------------------------------------------------------------- executor
 
+def hit_radius(o) -> float:
+    """Distance from an object's centre within which a grasp lands on it."""
+    if hasattr(o, "foot"):                 # ENV-B scanned object: its footprint plus 2 cm
+        return o.foot + 0.02
+    return GRASP_RADIUS + o.width() / 4
+
+
+def grasp_tolerance(o) -> float:
+    """A grasp on the right object succeeds within this distance of its centre."""
+    if hasattr(o, "foot"):                 # ENV-B: the grasp point lies on the visible surface, not the centre
+        return max(GRASP_RADIUS, 0.8 * o.foot)
+    return GRASP_RADIUS
+
+
 def execute(ep: Episode, action: str, grasp_xy, t_exec: float) -> dict:
     """Score a final action. grasp_xy is the observed position the arm moves to (None if abstaining)."""
     res = dict(t_exec=t_exec, outcome=None, success=False, wrong_action=False, abstained=False)
@@ -233,7 +330,7 @@ def execute(ep: Episode, action: str, grasp_xy, t_exec: float) -> dict:
         return res
     grasp = np.asarray(grasp_xy, float)
     hits = [(float(np.linalg.norm(o.xy_at(t_exec) - grasp)), o) for o in ep.spec.objects]
-    hits = [h for h in hits if h[0] < GRASP_RADIUS + h[1].width() / 4]
+    hits = [h for h in hits if h[0] < hit_radius(h[1])]
     if not hits:
         res["outcome"] = "miss"
         return res
@@ -242,7 +339,7 @@ def execute(ep: Episode, action: str, grasp_xy, t_exec: float) -> dict:
         res["outcome"] = ("grasped_print" if not obj.physical else
                           "infeasible_grasp" if obj.width() > GRIPPER_MAX else "wrong_object")
         return res
-    if d > GRASP_RADIUS:
+    if d > grasp_tolerance(obj):
         res["outcome"] = "miss"
         return res
     res.update(outcome="success", success=True, wrong_action=False)

@@ -16,7 +16,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, asdict
 
-from .prompts import SYSTEM, build_user_text
+from .prompts import build_user_text, system_for
 from .scenarios import Episode
 
 JSON_RE = re.compile(r"\{[^{}]*\}", re.S)
@@ -113,7 +113,7 @@ def decide(backend, ep: Episode, frames, cfg: InferenceConfig, max_tokens: int, 
         oracle = dict(correct_action=ep.correct_action, target=truth_tag,
                       visible_tags=sorted({t for f in frames for t in f.tags}),
                       target_visible=truth_tag is not None)
-    out = backend.generate(SYSTEM, user, [f.path for f in frames], n=cfg.n, temperature=cfg.temperature,
+    out = backend.generate(system_for(ep), user, [f.path for f in frames], n=cfg.n, temperature=cfg.temperature,
                            max_tokens=max_tokens, seed=call_seed(ep.key, cfg.key, frames, repeat), oracle=oracle,
                            reasoning=cfg.reasoning, image_hashes=[getattr(f, "img_hash", "") for f in frames])
     parsed = [parse_answer(a) for a in out["answers"]]

@@ -1,0 +1,87 @@
+name: mock_envb
+out: /tmp/mock_envb
+cache: /tmp/mock_envb_frames
+allow_mock: true
+scenarios:
+- B1
+- B2
+- B3
+- B4
+- B5
+- B9
+seeds:
+  calibration:
+  - 0
+  - 4
+  validation:
+  - 4
+  - 5
+  test:
+  - 40
+  - 42
+smoke_seeds: 1
+workers: 6
+kappa: 1.0
+lam:
+  w: 1.0
+  t: 0.01
+  c: 0.0
+perception:
+  name: detector
+  sigma_loc: 0.0
+  p_miss: 0.0
+  p_swap: 0.0
+detector:
+  kind: mock
+  threshold: 0.3
+max_tokens:
+  direct: 128
+  cot: 768
+  think: 3072
+tau_grid:
+- 0.5
+factorial:
+  blocks:
+  - test
+  obs:
+  - single
+  - multi
+  repeats: 1
+  decoding:
+    default:
+    - greedy
+    - stoch1
+    - vote5
+    think:
+    - stoch1
+models:
+- name: mockA
+  backend: mock
+  reasoning:
+    direct:
+      backend_args:
+        p_correct: 0.6
+    cot:
+      backend_args:
+        p_correct: 0.65
+analysis:
+  delta_u: 0.05
+  delta_ll: 0.05
+  m_eq: 0.1
+  n_grid:
+  - 20
+  - 40
+  simulate: false
+  h8_margin: 0.1
+env: B
+envb:
+  box_threshold: 0.15
+  grasp_r: 0.05
+primary_allocator: allocator_probe_free
+delta_grid:
+- 0.0
+- 0.05
+lam_sweep:
+  t:
+  - 0.01
+  - 0.1

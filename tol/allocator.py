@@ -117,7 +117,7 @@ def _rho_speed(env, speed, delays, M):
     est = env.ctx.est
     # hypothetical new tag whose true speed is `speed`: its own two-frame estimate will be informative,
     # so the planner uses the speed as known (prior concentrated on it)
-    return rho_geo((speed, 0.0), env.sigma, delays, M, est.h if est else 0.0,
+    return rho_geo((speed, 0.0), env.sigma, delays, M, est.h if est else 0.0, r=env.ctx.grasp_r,
                    prior=(np.array([float(speed)]), np.array([1.0])))
 
 
