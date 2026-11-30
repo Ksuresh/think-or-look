@@ -34,3 +34,11 @@ Source of every number: results/final (merge of account A and account B, code v7
 - Length: 14 pages in IEEEtran journal format; RA-L allows 6 + 2 paid pages, so RA-L needs a short version or
   choose T-RO / a journal without a tight page limit.
 - Repeat the related-work audit (stated in the paper).
+
+## v7.1 check (30 Nov 2026) — independent re-verification against results/final
+All numbers in v7 recomputed from the released result files (tol.analysis + scripts/robustness.py): match.
+Wording fixes (no numbers changed):
+1. Abstract: the 0.10 non-inferiority margin was an amendment (A10), not pre-registered → "a 0.10 margin set on pilot data before the final runs".
+2. Intro findings + Conclusion: "best fixed configuration chosen in hindsight" → "selected on validation seeds" (it was not an oracle).
+3. Protocol/Splits: leave-one-scenario-out and ENV-B split sentences now behind \ifenvb (not run in this version).
+4. Threats: "Both environments use a scripted executor" → "The executor is scripted"; weight grid → sweep over the price of time only.
