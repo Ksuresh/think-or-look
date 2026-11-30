@@ -84,6 +84,7 @@ class SceneSpec:
     belt: tuple | None = None   # (y_center, half_width) of a dark conveyor strip
     env: str = "A"              # "A" tabletop primitives | "B" scanned objects (tol/envb.py)
     view: object = None         # ENV-B per-episode camera/light randomization (envb.EnvBView)
+    belt_speed: float = 0.0     # ENV-B: conveyor speed (m/s, +x), plant metadata known to the robot's tracker
 
     def to_dict(self):
         return asdict(self)

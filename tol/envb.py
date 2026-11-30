@@ -351,6 +351,7 @@ def b5(rng, seed, speed=0.02):
     pl, ids, split = _Placer(rng), _Ids(rng), _split_for(seed)
     yc = round(rng.uniform(-0.12, 0.0), 3)
     spec.belt = (yc, 0.07)
+    spec.belt_speed = speed
     tn = _pick_target(rng, seed)
     xs = sorted(rng.sample([-0.38, -0.24, -0.10], 2))
     small = make_obj(ids.next(), tn, pl.force((xs[0], yc)), size_factor=0.75, vel=(speed, 0.0))
@@ -376,6 +377,7 @@ def b9(rng, seed, speed=0.015):
     pl, ids, split = _Placer(rng), _Ids(rng), _split_for(seed)
     yc = round(rng.uniform(0.06, 0.14), 3)
     spec.belt = (yc, 0.07)
+    spec.belt_speed = speed
     tn = _pick_target(rng, seed)
     occ_x = round(rng.uniform(-0.05, 0.10), 3)
     occ_xy = (occ_x, round(yc - 0.15, 3))

@@ -124,8 +124,10 @@ def main():
         for r in a.resume.split(","):
             restore(Path(r))
     seed_from = cfg.get("seed_from")
-    if seed_from and Path(seed_from).exists():
-        seed_caches(Path(seed_from), out)
+    for src in ([seed_from] if isinstance(seed_from, str) else (seed_from or [])):
+        if Path(src).exists() and (Path(src) / "latency_calls.jsonl").exists():   # first earlier run that exists
+            seed_caches(Path(src), out)
+            break
     prog_path = out / f"progress_{a.account}.json"
     prog = json.loads(prog_path.read_text()) if prog_path.exists() else {}
     if a.redo:

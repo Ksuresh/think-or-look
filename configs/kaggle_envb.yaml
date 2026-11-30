@@ -1,10 +1,12 @@
 # ENV-B (paper Sec. IV-B): scanned household objects, oblique head camera, detector-based perception.
-# Code v8. Families B1 B2 B3 B4 B5 B9 (ENV-A S1 S2 S3 S4 S5 S9). Seeds: calibration 0-29, validation 30-39,
+# Code v8.2 (belt-aware tracker; results/envb from v8.1 superseded). Families B1 B2 B3 B4 B5 B9 (ENV-A S1 S2 S3 S4 S5 S9). Seeds: calibration 0-29, validation 30-39,
 # test 40-69 (odd test seeds: target from held-out categories, see tol/envb.py). Reuses the latency model of the
 # final ENV-A runs (seed_from). No identity-swap sweep: ENV-B identity errors come from the detector/tracker.
 name: envb
-out: /kaggle/working/results/envb
-seed_from: /kaggle/working/results/final
+out: /kaggle/working/results/envb2
+seed_from:                     # first existing earlier run supplies latency calls + caches
+- /kaggle/working/results/envb
+- /kaggle/working/results/final
 primary_allocator: allocator_probe_free
 cache: /kaggle/working/frames
 scenarios:

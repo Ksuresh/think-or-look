@@ -94,3 +94,20 @@ def test_dedup_drops_parts_and_repeats():
     other = dict(box=(400, 100, 460, 160), xy=(0.30, 0.10), score=0.3)
     kept = dedup_detections([part, other, big, repeat])
     assert [k["score"] for k in kept] == [0.6, 0.3]
+
+
+def test_belt_tracking_keeps_identity_over_long_decisions():
+    """A tag on the conveyor keeps its identity in a re-localization frame taken 8 s later (belt-aware tracker)."""
+    perc = Perception(PerceptionConfig(name="det"), CACHE)
+    perc.detector = MockBoxDetector(allow_mock=True, p_miss=0.0)
+    ok = tot = 0
+    for seed in range(6):
+        ep = make_episode("B5", seed)
+        f0 = perc.observe(ep, capture(ep, "top", 0.0, CACHE), "decision")
+        f1 = perc.observe(ep, capture(ep, "top", 8.0, CACHE), "rc", prev=f0)
+        k = next((k for k, o in f0.tag_truth.items() if o == ep.target), None)
+        if k is None:
+            continue
+        tot += 1
+        ok += f1.tag_truth.get(k) == ep.target
+    assert tot >= 5 and ok / tot >= 0.8

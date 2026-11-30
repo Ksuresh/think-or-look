@@ -20,6 +20,7 @@ Executor
 from __future__ import annotations
 
 import hashlib
+import math
 import json
 import random
 from dataclasses import dataclass, field
@@ -261,7 +262,14 @@ def _observe_detector(self, ep: Episode, tf: TruthFrame, role: str, prev: ObsFra
     cur = {i: d["xy"] for i, d in enumerate(dets)}
     label = {}
     if prev is not None:
-        label = assign(prev.tags, cur, TRACK_GATE)            # det index -> previous tag
+        # constant-velocity prediction for tags on the conveyor (belt speed is plant metadata); elsewhere static.
+        # Across a memory gap nothing is predicted (positional association, as in ENV-A, amendment A8).
+        dt = 0.0 if (prev.memory and not tf.memory) else max(tf.t - prev.t, 0.0)
+        pred = {}
+        for k, xy in prev.tags.items():
+            on_belt = ep.spec.belt is not None and abs(xy[1] - ep.spec.belt[0]) <= ep.spec.belt[1] + 0.02
+            pred[k] = (xy[0] + (ep.spec.belt_speed * dt if on_belt else 0.0), xy[1])
+        label = assign(pred, cur, TRACK_GATE)                 # det index -> previous tag
     rng = random.Random(f"{ep.key}|tags")
     pool = list(range(1, 60))
     rng.shuffle(pool)

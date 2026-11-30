@@ -1,1 +1,1 @@
-v8.1 2026-11-30 ENV-B: detection post-processing (drop part-of-object boxes, merge repeats within 4 cm, drop table-surface boxes); ENV-A unchanged
+v8.2 2026-12-01 ENV-B: belt-aware tracking (constant-velocity prediction on the conveyor); fresh out dir results/envb2; ENV-A unchanged

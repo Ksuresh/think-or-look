@@ -1,0 +1,1 @@
+ENV-B Qwen run with code v8.1 (30 Nov 2026). SUPERSEDED: the v8.1 tracker associated tags by position only, so objects on the conveyor (B5) lost their tag during long decisions and re-localization grasped stale positions. Fixed in v8.2 (belt-aware tracking); headline ENV-B results come from results/envb2. Kept for the record.
