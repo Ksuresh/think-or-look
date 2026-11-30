@@ -41,7 +41,7 @@
 \maketitle
 
 \begin{abstract}
-A robot that uses a vision-language model (VLM) to decide what to do can spend extra effort at decision time in three ways: reason for longer, sample several answers and vote, or acquire a new observation. We argue that which of these is worth doing depends on the source of physical uncertainty and on how likely the evidence behind the decision is to still be true when the arm moves. We formalize this with an exact decomposition of the change in expected utility caused by an intervention into an identification gain, a refresh gain, a decay cost, an abstention term and time and compute costs, and derive a value-of-information allocator that chooses among thinking, sampling, looking, combined interventions, acting and abstaining from perception-level features and a probabilistic estimate of evidence validity at execution time. In a controlled tabletop testbed with twelve scenario families and injected perception errors, with two open VLM families and a reasoning (``thinking'') checkpoint and pre-registered hypotheses, a new view raised correct identification in occluded and stale scenes from 0.39--0.47 (reasoning or sampling) to 0.63, and no amount of reasoning recovered a hidden target: success under occlusion was zero with one view for every model and configuration, including the thinking checkpoint, and 0.83--0.97 with a second view. Sampling and voting changed almost nothing, and stated confidence stayed near 0.97 on wrong answers. The allocator, which decides without first asking the model, matched the best fixed configuration chosen in hindsight on 390 held-out episodes (difference $-0.012$, 95\% CI $[-0.031, 0.006]$), was faster, beat budget-matched confidence escalation by 0.23, and outperformed the best fixed configuration when decision time was priced at 0.1 utility per second (difference $+0.087$, 95\% CI $[0.019, 0.154]$). \TBD{Second model family (InternVL3.5) allocator results.}
+A robot that uses a vision-language model (VLM) to decide what to do can spend extra effort at decision time in three ways: reason for longer, sample several answers and vote, or acquire a new observation. We argue that which of these is worth doing depends on the source of physical uncertainty and on how likely the evidence behind the decision is to still be true when the arm moves. We formalize this with an exact decomposition of the change in expected utility caused by an intervention into an identification gain, a refresh gain, a decay cost, an abstention term and time and compute costs, and derive a value-of-information allocator that chooses among thinking, sampling, looking, combined interventions, acting and abstaining from perception-level features and a probabilistic estimate of evidence validity at execution time. In a controlled tabletop testbed with twelve scenario families and injected perception errors, with two open VLM families and a reasoning (``thinking'') checkpoint and pre-registered hypotheses, a new view raised correct identification in occluded and stale scenes from 0.39--0.47 (reasoning or sampling) to 0.63, and no amount of reasoning recovered a hidden target: success under occlusion was zero with one view for every model and configuration, including the thinking checkpoint, and 0.83--0.97 with a second view. Sampling and voting changed almost nothing, and stated confidence stayed near 0.97 on wrong answers. The allocator, which decides without first asking the model, matched the best fixed configuration chosen on validation seeds in both families (390 held-out episodes per model; pooled difference $-0.013$, 95\% CI $[-0.029, 0.003]$, non-inferior at the pre-registered 0.10 margin), was faster, beat budget-matched confidence escalation by 0.27 $[0.21, 0.33]$, and outperformed the best fixed configuration once decision time was priced: at 0.1 utility per second by $+0.087$ $[0.019, 0.154]$ for Qwen3-VL and $+0.140$ $[0.062, 0.218]$ for InternVL3.5.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -64,7 +64,7 @@ This paper's central proposition is that \emph{the value of additional inference
 
 \textbf{C4, validation.} Two VLM families and a reasoning checkpoint, injected perception errors and moving distractors, compound uncertainty, a swept price of time and a pre-registered protocol with disclosed amendments\ifenvb, leave-one-scenario-out generalization, and a second environment with scanned household objects, clutter, randomized viewpoints and detector-based perception, including objects never seen during calibration\fi.
 
-\textbf{Findings in brief.} Looking again is what resolves physical uncertainty: under occlusion, success was zero with one view for every model and every amount of reasoning, and 0.83--0.97 with a second view. Reasoning on the same pixels does not substitute for a view and is often worse than answering directly, and sampling with voting barely changes the answer. Stated confidence stays near 0.97 whether the answer is right or wrong, so escalating on low confidence wastes effort; an allocator that ignores the model's self-report and decides from the scene matches the best fixed configuration chosen in hindsight, and beats it once time is costly. Stale memory is the hard case: a new view helps only partly, because remembered identities attach to whatever now stands at the remembered place.
+\textbf{Findings in brief.} Looking again is what resolves physical uncertainty: under occlusion, success was zero with one view for every model and every amount of reasoning, and 0.83--0.97 with a second view. Reasoning on the same pixels does not substitute for a view and is often worse than answering directly, and sampling with voting barely changes the answer. Stated confidence stays near 0.97 whether the answer is right or wrong, so escalating on low confidence wastes effort; an allocator that ignores the model's self-report and decides from the scene matches the best fixed configuration chosen in hindsight in both model families, and beats it once time is costly. Stale memory is the hard case: a new view helps only partly, because remembered identities attach to whatever now stands at the remembered place.
 
 \section{Related Work}
 
@@ -227,7 +227,7 @@ The hypotheses are listed as registered. Amendments made on pilot data before th
 \begin{figure*}[t]
   \centering
   \includegraphics[width=\textwidth]{figs/fig_scenarios.pdf}
-  \caption{Eight base scenario families of \EnvA{} (seed 3): the overhead view given to every configuration (left) and the side view added by \emph{look} (right). Tags are drawn only on objects visible in that view. \TBD{Add the four variants (\Sx{5}-D, \Sx{5}-S, \Sx{9}, \Sx{10}).}}
+  \caption{The twelve scenario families of \EnvA{} (seed 3). For each family, the overhead view given to every configuration (upper row of each band; a 60\,s old memory frame in \Sx{4} and \Sx{10}) and the side view added by \emph{look}, rendered 2\,s later (lower row). Tags are drawn only on objects visible in that view.}
   \label{fig:scenarios}
 \end{figure*}
 
@@ -399,7 +399,7 @@ To show which parts matter we also evaluate: (i) a lookup table of average utili
 
 \textbf{Metrics and accounting.} The four outcome rates; identification ($q$, $s$); wrong actions by type; false confidence and expected calibration error~\cite{guo2017calibration} for stated confidence and for vote share, separately, before and after isotonic calibration; validity prediction (log loss, reliability); decision time; image and text prompt tokens; completion tokens; GPU-seconds and wall-clock latency on a named GPU; and observation time. Results are shown as success--wrong-action--time Pareto frontiers, and the allocator and the fixed configurations are re-run over a grid of time prices $\lambda_t\in\{0,0.01,0.03,0.05,0.1\}$ per second, with the best fixed configuration re-selected on validation seeds at each price.
 
-\textbf{Statistics.} The episode is the unit. Paired differences are averaged within episodes and reported with 95\% episode-level bootstrap intervals and sign-flip permutation tests. As a robustness check, a mixed-effects logistic regression of each outcome on the inference axes includes model family as a fixed effect (two levels are too few to estimate a variance) and a random intercept for episode.
+\textbf{Statistics.} The episode is the unit (for H8 and the price-of-time sweep, an episode and a model). Paired differences are averaged within episodes; primary tests are one-sided paired $t$-tests with 95\% normal intervals, and 95\% episode-level bootstrap intervals and sign-flip permutation tests (10{,}000 resamples each) are reported as a check. As a robustness check, a mixed-effects logistic regression of each outcome on the inference axes includes model family as a fixed effect (two levels are too few to estimate a variance) and a random intercept for episode.
 
 \subsection{Deviations from the pre-registered protocol}
 \label{sec:deviations}
@@ -473,79 +473,87 @@ $q$, other fam.$^\ast$ & .78 & .85 & .80 & .83 & .73 & .84 & .74 & .79 & .80 & .
 \subsection{C1: allocation}
 \label{sec:res-c1}
 
-\begin{table}[t]
+\begin{table*}[t]
 \centering
-\caption{Test block (390 episodes per model), perturbed perception, full final-action step. $U$: utility; G/W/A: success, wrong action, abstention rates; $T$: decision time (s), all overhead charged.}
+\caption{Test block (390 episodes per model), perturbed perception, full final-action step. $U$: utility at the default weights; G/W/A: success, wrong-action and abstention rates; $T$: decision time (s), all overhead charged. $^\dagger$Best fixed configuration selected on validation seeds for that model.}
 \label{tab:policies}
 \footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}lccccc|c@{}}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccccc|ccccc@{}}
 \toprule
- & \multicolumn{5}{c|}{Qwen3-VL-8B} & InternVL3.5 \\
-Policy & $U$ & G & W & A & $T$ & $U$ \\
+ & \multicolumn{5}{c|}{Qwen3-VL-8B} & \multicolumn{5}{c}{InternVL3.5-8B} \\
+Policy & $U$ & G & W & A & $T$ & $U$ & G & W & A & $T$ \\
 \midrule
-Allocator, probe-free (primary) & .521 & .69 & .12 & .20 & 5.4 & \TBD{} \\
-Allocator, probe-based & .483 & .74 & .16 & .12 & 9.3 & \TBD{} \\
-Learned table / tree & .494/.501 & & & & & \TBD{} \\
-Always look + sample (best fixed) & .533 & .71 & .11 & .19 & 6.2 & \TBD{} \\
-Always look & .525 & .71 & .12 & .19 & 6.2 & \TBD{} \\
-Always look + think & .496 & .77 & .15 & .09 & 12.0 & \TBD{} \\
-Always sample & .344 & .53 & .14 & .35 & 4.1 & \TBD{} \\
-Cheap (no intervention) & .333 & .52 & .15 & .35 & 4.1 & \TBD{} \\
-Always think & .181 & .48 & .21 & .33 & 9.9 & \TBD{} \\
-Disagreement $\to$ look & .358 & .54 & .14 & .34 & 4.2 & \TBD{} \\
-Confidence escalation & .230 & .51 & .17 & .35 & 10.3 & \TBD{} \\
-Budget-matched escalation & .295 & .53 & .16 & .33 & 6.9 & \TBD{} \\
+Allocator, probe-free (primary) & .521 & .69 & .12 & .20 & 5.4 & .506 & .74 & .15 & .14 & 7.8 \\
+Allocator, probe-based & .483 & .74 & .16 & .12 & 9.3 & .496 & .74 & .15 & .14 & 10.1 \\
+Learned lookup table & .494 & .73 & .15 & .13 & 9.3 & .489 & .73 & .13 & .17 & 10.6 \\
+Learned decision tree & .501 & .75 & .16 & .11 & 8.8 & .481 & .74 & .16 & .13 & 10.6 \\
+Always look + sample & .533$^\dagger$ & .71 & .11 & .19 & 6.2 & .520 & .77 & .17 & .09 & 8.0 \\
+Always look & .525 & .71 & .12 & .19 & 6.2 & .520$^\dagger$ & .75 & .15 & .13 & 8.0 \\
+Always look + think & .496 & .77 & .15 & .09 & 12.0 & .387 & .72 & .19 & .10 & 13.8 \\
+Always sample & .344 & .53 & .14 & .35 & 4.1 & .275 & .47 & .15 & .41 & 4.6 \\
+Cheap (no intervention) & .333 & .52 & .15 & .35 & 4.1 & .293 & .52 & .18 & .32 & 4.6 \\
+Always think & .181 & .48 & .21 & .33 & 9.9 & .141 & .47 & .22 & .34 & 10.3 \\
+Disagreement $\to$ look & .358 & .54 & .14 & .34 & 4.2 & .366 & .60 & .17 & .25 & 6.3 \\
+Confidence escalation & .230 & .51 & .17 & .35 & 10.3 & .287 & .53 & .19 & .31 & 5.9 \\
+Budget-matched escalation & .295 & .53 & .16 & .33 & 6.9 & .194 & .50 & .21 & .31 & 9.1 \\
 \bottomrule
 \end{tabular}
-\end{table}
+\end{table*}
 
-\textbf{H8.} On Qwen's 390 test episodes (\cref{tab:policies}), the probe-free allocator was non-inferior to the best fixed configuration selected on validation seeds (always look and sample): difference $-0.012$, 95\% CI $[-0.031,0.006]$, well inside the 0.10 margin ($p<10^{-17}$), while deciding 0.8\,s faster. It beat budget-matched escalation by $0.226$ $[0.150,0.302]$ ($p=6\times10^{-9}$). Both parts of the amended intersection--union test reject, and H8 is Holm-significant. As registered, with superiority over the best fixed configuration, H8 is not supported ($p=0.90$). \TBD{InternVL3.5.}
+\textbf{H8.} On Qwen's 390 test episodes (\cref{tab:policies}), the probe-free allocator was non-inferior to the best fixed configuration selected on validation seeds (always look and sample): difference $-0.012$, 95\% CI $[-0.031,0.006]$, well inside the 0.10 margin ($p<10^{-17}$), while deciding 0.8\,s faster. It beat budget-matched escalation by $0.226$ $[0.150,0.302]$ ($p=6\times10^{-9}$). On InternVL3.5's 390 test episodes the result was the same: the best fixed configuration selected on validation was always look, the difference was $-0.014$ $[-0.040,0.012]$, and the allocator decided 0.2\,s faster and beat budget-matched escalation by $0.312$ $[0.228,0.396]$. Pooled over both families (780 episode--model pairs, the unit registered for H8), the difference was $-0.013$ $[-0.029,0.003]$ (non-inferiority $p=3\times10^{-25}$) and the gain over budget-matched escalation $0.269$ $[0.212,0.326]$ ($p=7\times10^{-20}$). Both parts of the amended intersection--union test reject, and H8 is Holm-significant. As registered, with superiority over the best fixed configuration, H8 is not supported (pooled $p=0.94$). Episode-bootstrap intervals and sign-flip permutation tests give the same conclusions (\cref{sec:protocol}).
 
-\textbf{What the allocator does.} It looked in every family where a view helps (\Sx{1}--\Sx{3}, \Sx{5}--\Sx{9}) and abstained immediately in the stale-memory families, where looking produced wrong grasps; there it scored $-0.01$ against $-0.06$ for the best fixed configuration. The probe-based form, which first asks the model, scored lower (0.483): its initial call made decisions 3.9\,s slower on average (9.3 against 5.4\,s), which cost grasps on moving targets (\Sx{9}: 0.51 against 0.77), and in the pilot it acted on confidently wrong single-view answers instead of looking. The validation-selected tie-break was $\delta=0$.
+\textbf{What the allocator does.} It looked in every family where a view helps (\Sx{1}--\Sx{3}, \Sx{5}--\Sx{9}) and abstained immediately in the stale-memory families, where looking produced wrong grasps; there it scored $-0.01$ against $-0.06$ for the best fixed configuration. The probe-based form, which first asks the model, scored lower (0.483): its initial call made decisions 3.9\,s slower on average (9.3 against 5.4\,s), which cost grasps on moving targets (\Sx{9}: 0.51 against 0.77), and in the pilot it acted on confidently wrong single-view answers instead of looking. For InternVL3.5 the probe-free allocator chose \emph{look+sample} in most families and abstained immediately in 13 of 30 \Sx{4} and 22 of 30 \Sx{10} episodes; there its utility (0.05 and 0.11) stayed close to always looking (0.09 and 0.12). Its probe-based form was 2.3\,s slower (10.1 against 7.8\,s) and scored 0.496. The validation-selected tie-break was $\delta=0$ for both families.
 
 \begin{table}[t]
 \centering
-\caption{Price of time: probe-free allocator minus the best fixed configuration (re-selected on validation at each price; always look + sample at every price), Qwen, 390 test episodes.}
+\caption{Price of time: probe-free allocator minus the best fixed configuration, re-selected on validation seeds at each price (Qwen: always look + sample at every price; InternVL: always look up to 0.05, cheap at 0.1), 390 test episodes per model, 95\% intervals in brackets.}
 \label{tab:lambda}
 \footnotesize
+\setlength{\tabcolsep}{2.5pt}
 \begin{tabular}{@{}lccccc@{}}
 \toprule
 $\lambda_t$ (per s) & 0 & 0.01 & 0.03 & 0.05 & 0.1 \\
 \midrule
+\multicolumn{6}{@{}l}{\emph{Qwen3-VL-8B}} \\
 Difference & $+.010$ & $-.012$ & $-.001$ & $+.013$ & $+.087$ \\
-95\% CI low & $-.029$ & $-.031$ & $-.022$ & $-.010$ & $+.019$ \\
-95\% CI high & $+.050$ & $+.006$ & $+.021$ & $+.037$ & $+.154$ \\
+95\% CI & $[-.03,.05]$ & $[-.03,.01]$ & $[-.02,.02]$ & $[-.01,.04]$ & $[.02,.15]$ \\
+\midrule
+\multicolumn{6}{@{}l}{\emph{InternVL3.5-8B}} \\
+Difference & $-.026$ & $-.014$ & $+.012$ & $+.065$ & $+.140$ \\
+95\% CI & $[-.07,.02]$ & $[-.04,.01]$ & $[-.03,.05]$ & $[.02,.11]$ & $[.06,.22]$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\textbf{Price of time.} The fixed best configuration is to look, which is right in most families, so the allocator's gain comes from the episodes where looking is wasted or harmful, and from time. When decision time is cheap it ties with always looking; at 0.1 utility per second, where ten seconds of deliberation cost as much as the penalty for a wrong grasp, it beat the best fixed configuration by 0.087 $[0.019,0.154]$ (\cref{tab:lambda}).
+\textbf{Price of time.} The fixed best configuration is to look, which is right in most families, so the allocator's gain comes from the episodes where looking is wasted or harmful, and from time. When decision time is cheap it ties with always looking; as time becomes expensive it pulls ahead in both families (\cref{tab:lambda}). At 0.1 utility per second, where ten seconds of deliberation cost as much as the penalty for a wrong grasp, it beat the best fixed configuration by 0.087 $[0.019,0.154]$ for Qwen and 0.140 $[0.062,0.218]$ for InternVL; for InternVL, whose calls are slower, the gain was already significant at 0.05 per second ($0.065$ $[0.017,0.114]$).
 
 \subsection{C2: evidence validity}
 \label{sec:res-c2}
-\textbf{Re-localization.} The final-action step is worth more than any intervention choice: with re-localization disabled, the probe-free allocator scored 0.289 and the best fixed configuration 0.288, against 0.521 and 0.533 with it. Across the swap-rate sweep, the sign of the observed re-localization effect agreed with the sign of $\epsilon^\star-\hat\epsilon$ in all 25 cells with a non-zero effect (H6, $p=3\times10^{-8}$), and in static scenes re-localization had no effect ($-0.009$ $[-0.023,0.005]$), as \cref{prop:relocalize} predicts.
+\textbf{Re-localization.} The final-action step is worth more than any intervention choice: with re-localization disabled, the probe-free allocator scored 0.289 (Qwen) and 0.262 (InternVL) and the best fixed configuration 0.288 and 0.270, against 0.521, 0.506, 0.533 and 0.520 with it. Across the swap-rate sweep, the sign of the observed re-localization effect agreed with the sign of $\epsilon^\star-\hat\epsilon$ in all 50 cells with a non-zero effect, 25 per family (H6, $p=9\times10^{-16}$). In static scenes re-localization slightly lowered utility ($-0.012$ $[-0.022,-0.002]$ over 3000 episode--policy pairs), as \cref{prop:relocalize} predicts: with fresh evidence $\epsilon^\star=0$, so re-localization can only add tracking risk.
 
-\textbf{Probabilistic validity (H4) is not supported.} On held-out moving episodes, the probabilistic estimator had higher log loss than the deterministic one (0.340 against 0.223). Almost all its predictions fell between 0.8 and 1.0, where the observed validity was 0.91; the estimator is too cautious to be sharp, and allocation with either estimator gave the same utility. We report the estimator as specified; the registered fallback, isotonic recalibration of $\hat\rho$, was not applied in these runs.
+\textbf{Probabilistic validity (H4) is not supported.} On held-out moving episodes of both families, the probabilistic estimator had higher log loss than the deterministic one (0.288 against 0.193; difference $-0.089$ $[-0.156,-0.023]$). Almost all its predictions fell between 0.8 and 1.0, where the observed validity was 0.92; the estimator is too cautious to be sharp, and allocation with either estimator gave the same utility (difference $-0.000$ $[-0.016,0.015]$). We report the estimator as specified; the registered fallback, isotonic recalibration of $\hat\rho$, was not applied in these runs.
 
-\textbf{Motion of a distractor (H7).} The allocator chose the same intervention for \Sx{5}-D and its stopped-belt counterpart in 87\% of matched episodes, short of the 90\% equivalence bound (H7 not supported, $p=0.82$); the motion-triggered heuristic, expected to react to the distractor, did not react either (agreement 1.0).
+\textbf{Motion of a distractor (H7).} The allocator chose the same intervention for \Sx{5}-D and its stopped-belt counterpart in 75\% of 60 matched episodes (Qwen 87\%, InternVL 63\%), short of the 90\% equivalence bound (H7 not supported, $p>0.99$). For InternVL the disagreements were between \emph{look}, \emph{look+sample} and \emph{look+think}, whose predicted utilities lie close together. The motion-triggered heuristic, expected to react to the distractor, did not react (agreement 1.0).
 
 \textbf{Memory.} In the pilot, the planner assumed that re-localization repairs a stale memory and, through positional association, grasped the object now at the remembered place; after amendment A9 the allocator abstains in \Sx{4} and \Sx{10} instead.
 
 \subsection{C4: generalization}
 \label{sec:res-c4}
-The characterization of \cref{sec:res-c3} holds for both families and the thinking checkpoint (\cref{tab:factorial}); H2 is supported pooled over both families. \TBD{Allocator results for InternVL3.5; family as fixed effect in the mixed-effects regression.}\ifenvb{} \TBD{\EnvB.}\fi
+The characterization of \cref{sec:res-c3} holds for both families and the thinking checkpoint (\cref{tab:factorial}), and H2 is supported pooled over both families. The allocator result replicates in the second family (\cref{tab:policies,tab:lambda}): the same ranking of the main policies, non-inferiority to the best fixed configuration, a large margin over the escalation baselines, and a gain that grows with the price of time.
+
+\textbf{Mixed-effects check.} A logistic regression of factorial success on the inference axes, a physical-uncertainty indicator (\Sx{3}, \Sx{4}, \Sx{8}--\Sx{10}), its interactions with the view and the reasoning instruction, and model family as a fixed effect, with a random intercept per episode (21{,}840 calls, 390 episodes), gives the same picture. A second view raised the odds of success (odds ratio 2.7), far more so under physical uncertainty (interaction odds ratio 169); the reasoning instruction lowered them slightly (0.78) and did not interact with physical uncertainty (1.10); five-sample voting had no effect (1.06); and model family had none (0.96). A population-averaged GEE with episode clusters agrees in sign and significance (view $\times$ uncertainty $p=10^{-21}$, reasoning $p=0.03$, voting $p=0.19$, family $p=0.82$).\ifenvb{} \TBD{\EnvB.}\fi
 
 \section{Discussion}
 \label{sec:discussion}
-\textbf{What a practitioner should take away.} When a VLM-driven robot is unsure because something is hidden, ambiguous in space or out of date, the useful extra effort is a new observation; longer reasoning on the same pixels, including a dedicated reasoning checkpoint, does not recover a hidden target and adds seconds to tens of seconds of delay. Sampling and voting are nearly free of effect because these models are close to deterministic, and the model's stated confidence is a poor trigger for extra effort. A policy that always looks is a strong default; an allocator that decides from the scene matches it at no extra cost, abstains where looking does harm, and wins when time is expensive. Re-localizing just before acting is the single most valuable step, and its benefit is predictable.
+\textbf{What a practitioner should take away.} When a VLM-driven robot is unsure because something is hidden, ambiguous in space or out of date, the useful extra effort is a new observation; longer reasoning on the same pixels, including a dedicated reasoning checkpoint, does not recover a hidden target and adds seconds to tens of seconds of delay. Sampling and voting are nearly free of effect because these models are close to deterministic, and the model's stated confidence is a poor trigger for extra effort. A policy that always looks is a strong default; an allocator that decides from the scene matches it at no extra cost in both model families, abstains where looking does harm, and wins when time is expensive, earlier for the slower model. Re-localizing just before acting is the single most valuable step, and its benefit is predictable.
 
 \textbf{When the account and the allocator fail.} Stale memory breaks the simple picture: a new view does not cleanly replace an old one when identities are carried by position, and the allocator's best option there was to abstain. The probabilistic validity estimator, the part of C2 that was meant to make the allocator sharper in moving scenes, was not better calibrated than a threshold rule. The allocator's advantage over always looking is small at default weights; its value is that it does not need to know in advance which fixed configuration is best.
 
 \textbf{Threats to validity.} Both environments use a scripted executor, so success is decided by a geometric rule rather than by contact physics; this makes \cref{prop:crossover} hold by construction in \EnvA{}, which is why we test prediction under noisy run-time information instead. The study isolates one decision and says nothing about grasp control or long-horizon plans. All results are in simulation with one environment\ifenvb{} and a second simulated one\fi; two model families of 8B parameters are a narrow sample of VLMs, and the thinking checkpoint was run on half the test seeds. \ifenvb\else Leave-one-scenario-out generalization and a second environment with detector-based perception and unseen objects are left for the next stage of this work. \fi The side view is a fixed alternative pose. \Cref{ass:validity} can fail if the reasoning process itself changes which frame localizes the target. The validity model assumes constant velocity, Poisson relocation and independent localization noise. The allocator relies on the model's own evidence flag, whose reliability we measure but do not guarantee. Absolute latencies are hardware-specific. Utility weights are a design choice, which is why results are reported over a grid.
 
 \section{Conclusion}
-For a VLM-driven robot, inference-time effort should be spent according to the kind of uncertainty it faces and to how long its evidence will stay true. In a controlled study with two model families and a reasoning checkpoint, a second view resolved occlusion in up to 97\% of episodes where no amount of reasoning resolved any, sampling barely changed answers, and stated confidence could not tell right from wrong. A value-of-information allocator that decides from the scene rather than from the model's self-report matched the best fixed configuration chosen in hindsight and beat it when time was expensive, while re-localization before acting, predicted by a simple break-even condition, was worth more than any intervention choice. Stale memory and sharper validity estimates remain open.
+For a VLM-driven robot, inference-time effort should be spent according to the kind of uncertainty it faces and to how long its evidence will stay true. In a controlled study with two model families and a reasoning checkpoint, a second view resolved occlusion in up to 97\% of episodes where no amount of reasoning resolved any, sampling barely changed answers, and stated confidence could not tell right from wrong. A value-of-information allocator that decides from the scene rather than from the model's self-report matched the best fixed configuration chosen in hindsight in both families and beat it when time was expensive, while re-localization before acting, predicted by a simple break-even condition, was worth more than any intervention choice. Stale memory and sharper validity estimates remain open.
 
 \bibliographystyle{IEEEtran}
 \bibliography{refs}

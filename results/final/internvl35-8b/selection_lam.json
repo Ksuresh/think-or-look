@@ -1,0 +1,9 @@
+{
+ "best_fixed": {
+  "0.0": "fixed_look",
+  "0.01": "fixed_look",
+  "0.03": "fixed_look",
+  "0.05": "fixed_look",
+  "0.1": "fixed_none"
+ }
+}

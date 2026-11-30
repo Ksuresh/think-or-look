@@ -8,6 +8,7 @@ pyyaml
 pillow
 requests
 tabulate
+statsmodels          # scripts/robustness.py
 pytest
 # real detector / HF backend
 torch

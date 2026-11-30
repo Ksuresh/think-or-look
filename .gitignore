@@ -3,3 +3,11 @@ results/smoke_mock/
 __pycache__/
 *.pyc
 .pytest_cache/
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.bbl
+paper/*.blg
+paper/*.fls
+paper/*.fdb_latexmk
+paper/main.pdf

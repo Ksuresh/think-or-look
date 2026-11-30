@@ -1,0 +1,13 @@
+{
+ "internvl35-8b": [
+  "latency_refit",
+  "factorial",
+  "collect",
+  "fit",
+  "stage3",
+  "validate",
+  "test",
+  "sweep",
+  "lamsweep"
+ ]
+}

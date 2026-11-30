@@ -16,6 +16,7 @@ python scripts/merge_results.py OUT IN1 IN2               # merge accounts/sessi
 Kaggle (2x T4): see `README_KAGGLE.md`, `kaggle_run/tol_kaggle.ipynb`, `kaggle_run/plan.yaml` (accounts A/B).
 Local plumbing test without GPU: `configs/mock_pilot.yaml` (mock model and detector, never results).
 Tests: `MUJOCO_GL=egl pytest -q`.
+Fig. 1: `MUJOCO_GL=egl python scripts/render_gallery.py --seed 3 --cols 6 --out paper/figs/fig_scenarios.pdf`.
 
 Modules: `scenarios/scenes` (13 scenario families), `world` (render, perception noise/miss/swap, memory
 hand-off, execution), `validity` (empirical-Bayes geometric validity, detectability), `detector` (OWLv2),
@@ -49,11 +50,16 @@ results/final/<model>/
   sweep.jsonl                   identity-swap sweep (H6)
   policies_lam.jsonl            price-of-time sweep (secondary); selection_lam.json
   call_cache_*.jsonl            every model call (replay without GPU, same renders)
-results/final/analysis/         contrasts.json (H1-H8 + Holm), tables.md, lam_sweep.json
+results/final/analysis/         contrasts.json (H1-H8 + Holm), tables.md, lam_sweep.json, robustness.json
 ```
 
 ## Status
 
-- Qwen3-VL-8B and Qwen3-VL-8B-Thinking: complete.
-- InternVL3.5-8B: factorial complete; calibration and policy stages in progress (account B).
+- Final runs complete for all models (30 Nov 2026): Qwen3-VL-8B and Qwen3-VL-8B-Thinking (account A),
+  InternVL3.5-8B (account B). `results/final/` is the merge of both accounts (`scripts/merge_results.py`);
+  every InternVL file is identical to account B's output (call caches: same keys, same answers).
+- Analysis: `python -m tol.analysis CONFIG` with `out: results/final` writes `results/final/analysis/`
+  (contrasts.json, tables.md, lam_sweep.json); `python scripts/robustness.py results/final` adds
+  robustness.json (episode bootstrap, sign-flip permutation, mixed-effects and GEE regressions; needs statsmodels).
+- Paper: `paper/main.tex` (v7), `paper/think_or_look_v7.pdf`; revision notes in `paper/REVISION_NOTES_v7.md`.
 - Planned: leave-one-scenario-out; ENV-B (scanned objects, detector-based perception).
