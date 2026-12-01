@@ -1,0 +1,57 @@
+{
+ "n_rows": 2880,
+ "n_episodes": 180,
+ "eps": 0.0012315270935960591,
+ "sigma": 0.02331772978153452,
+ "h": 0.0064910794460287195,
+ "eta_prior": 0.8930348258706468,
+ "eta_unobserved": 1.0,
+ "latency_median": {
+  "vote3": 3.5099679704405293,
+  "none": 3.507171867401272,
+  "look_think": 10.708145727164634,
+  "think_sample": 9.295800992040181,
+  "sample": 3.50972847020833,
+  "think": 9.141090749436628,
+  "look_sample": 4.828696015870233,
+  "look": 4.828495465511601
+ },
+ "class_counts": {
+  "none": {
+   "correct_pick": 107,
+   "correct_abstain": 0,
+   "other_pick": 35,
+   "unneeded_abstain": 38
+  },
+  "think": {
+   "correct_pick": 100,
+   "correct_abstain": 0,
+   "other_pick": 34,
+   "unneeded_abstain": 46
+  },
+  "sample": {
+   "correct_pick": 107,
+   "correct_abstain": 0,
+   "other_pick": 36,
+   "unneeded_abstain": 37
+  },
+  "look": {
+   "correct_pick": 132,
+   "correct_abstain": 0,
+   "other_pick": 34,
+   "unneeded_abstain": 14
+  },
+  "look_think": {
+   "correct_pick": 131,
+   "correct_abstain": 0,
+   "other_pick": 32,
+   "unneeded_abstain": 17
+  },
+  "look_sample": {
+   "correct_pick": 128,
+   "correct_abstain": 0,
+   "other_pick": 36,
+   "unneeded_abstain": 16
+  }
+ }
+}
