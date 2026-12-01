@@ -1,0 +1,12 @@
+{
+ "qwen3vl8b": [
+  "latency_refit",
+  "factorial",
+  "collect",
+  "fit",
+  "stage3",
+  "validate",
+  "test",
+  "lamsweep"
+ ]
+}
