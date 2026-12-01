@@ -24,6 +24,20 @@ ALPHA = 0.05
 N_H = 8
 CONF_HI = 0.8          # "stated confidence high" for H3 false-confidence
 DET_CLIP = 0.02        # deterministic validity is 0/1; clipped to [0.02, 0.98] for log loss (reported)
+# Scenario names in the hypotheses are ENV-A's; for ENV-B they map to the family with the same source of
+# uncertainty (S2->B2 look-alikes, S3->B3 occluded, S4->B4 stale memory, S5->B5 belt, S9->B9 moving and
+# hidden). Families with no ENV-B counterpart (S5-D, S5-S, S6, S10) map to nothing: H5 and H7 are not
+# defined in ENV-B, and H6 needs the swap-rate sweep, which ENV-B does not run.
+ENVB_MAP = {"S2": "B2", "S3": "B3", "S4": "B4", "S5": "B5", "S9": "B9"}
+SMAP: dict = {}
+
+
+def fams(*names):
+    """Scenario names as used in the data (identity for ENV-A, ENVB_MAP for ENV-B)."""
+    out = [SMAP.get(n, n) if not SMAP else SMAP.get(n) for n in names]
+    return [n for n in out if n]
+
+
 FAMILY = {"qwen3vl8b": "qwen", "qwen3vl8b-thinking": "qwen", "internvl35-8b": "internvl"}
 
 
@@ -82,8 +96,8 @@ def H1(F):
         e = ((r + c) / 2).rename("e").reset_index()
         e["seed"] = e.key.str.split("-").str[-1].astype(int)
         return e.set_index("seed").e, r.mean(), c.mean()
-    e2, r2, c2 = eff("S2")
-    e3, r3, c3 = eff("S3")
+    e2, r2, c2 = eff(fams("S2")[0] if fams("S2") else "S2")
+    e3, r3, c3 = eff(fams("S3")[0] if fams("S3") else "S3")
     d = paired(e2, e3)
     out = t_greater(d)
     out.update(reasoning_effect={"S2": r2, "S3": r3}, count_effect={"S2": c2, "S3": c3})
@@ -92,7 +106,7 @@ def H1(F):
 
 def H2(F):
     """look - max(think, sample) on q, pooled over S3, S4, S9, S10 (comparator = larger arm by mean)."""
-    f = F[F.scenario.isin(["S3", "S4", "S9", "S10"])]
+    f = F[F.scenario.isin(fams("S3", "S4", "S9", "S10"))]
     look = per_key(cfg_rows(f, "direct", "greedy", "multi"), "identified")
     think = per_key(cfg_rows(f, "cot", "greedy", "single"), "identified")
     samp = per_key(cfg_rows(f, "direct", "vote5", "single"), "identified")
@@ -105,7 +119,7 @@ def H2(F):
 def H3(F):
     """S3: false-confidence rate (stated confidence >= 0.8 on a wrong pick) rises with the reasoning
     instruction. Exact McNemar on discordant episodes (one-sided)."""
-    f = F[F.scenario == "S3"].copy()
+    f = F[F.scenario.isin(fams("S3"))].copy()
     f["fc"] = ((f.verbal_conf >= CONF_HI) & (f.action == "pick") & (~f.identified.astype(bool))).astype(float)
     a = per_key(cfg_rows(f, "cot", "greedy", "single"), "fc").round()
     b = per_key(cfg_rows(f, "direct", "greedy", "single"), "fc").round()
@@ -142,7 +156,7 @@ def H4(T):
     bins = pd.cut(V.pred_prob, [0, .2, .4, .6, .8, 1.0001])
     out.update(ll_prob=float(V.ll_prob.mean()), ll_det=float(V.ll_det.mean()), det_clip=DET_CLIP,
                reliability={str(k): [float(g.valid.mean()), int(len(g))] for k, g in V.groupby(bins, observed=True)})
-    u = T[(T.arm == "full") & T.scenario.isin(["S5", "S5S", "S9"])]
+    u = T[(T.arm == "full") & T.scenario.isin(fams("S5", "S5S", "S9"))]
     out["secondary_utility_prob_minus_det"] = t_greater(paired(
         u[u.policy == "allocator"].groupby("key").utility.mean(),
         u[u.policy == "allocator_det_validity"].groupby("key").utility.mean()))
@@ -152,11 +166,11 @@ def H4(T):
 def H5(F, n_perm=5000, rng=0):
     """S6 prints (correct = abstain): observed - independence-predicted joint error across model families
     (direct, greedy, single). Permutation test (shuffle one family's errors across episodes)."""
-    f = cfg_rows(F[(F.scenario == "S6") & (F.correct_action == "abstain")], "direct", "greedy", "single").copy()
+    f = cfg_rows(F[(F.scenario.isin(fams("S6"))) & (F.correct_action == "abstain")], "direct", "greedy", "single").copy()
     f["fam"] = f.model.map(FAMILY).fillna(f.model)
     f["err"] = (f.outcome != "correct_abstain").astype(float)
     E = f.groupby(["key", "fam"]).err.mean().unstack().dropna()
-    v5 = cfg_rows(F[(F.scenario == "S6") & (F.correct_action == "abstain")], "direct", "vote5", "single")
+    v5 = cfg_rows(F[(F.scenario.isin(fams("S6"))) & (F.correct_action == "abstain")], "direct", "vote5", "single")
     vs_wrong = float(v5[v5.action == "pick"].vote_share.mean()) if len(v5) else float("nan")
     if E.shape[1] < 2:
         return dict(n=len(E), p=1.0, note="needs two model families", vote_share_on_wrong=vs_wrong)
@@ -197,7 +211,7 @@ PRIMARY = ["allocator"]     # set from config (A10: allocator_probe_free in the 
 def H7(T, m_eq=0.10):
     """S5-D vs S5-D0 (same seed, same scene, belt stopped): the allocator's intervention agrees.
     Equivalence: disagreement rate < m_eq (exact one-sided binomial). The motion heuristic is reported."""
-    f = T[(T.arm == "full") & T.scenario.isin(["S5D", "S5D0"])]
+    f = T[(T.arm == "full") & T.scenario.isin(fams("S5D", "S5D0"))]
 
     def agree(pol):
         g = f[f.policy == pol].pivot_table(index=["model", "seed"], columns="scenario", values="intervention",
@@ -310,13 +324,13 @@ def power_analysis(F, T, S, sel, acfg):
     out = {}
     n_seeds_pilot = F.seed.nunique() if len(F) else 0
     # binary paired
-    f2 = F[F.scenario.isin(["S2", "S3"])]
+    f2 = F[F.scenario.isin(fams("S2", "S3"))]
     out["H1"] = n_paired_binary(discordance(per_key(cfg_rows(f2, "cot", "greedy", "single"), "identified"),
                                             per_key(cfg_rows(f2, "direct", "greedy", "single"), "identified")))
-    f = F[F.scenario.isin(["S3", "S4", "S9", "S10"])]
+    f = F[F.scenario.isin(fams("S3", "S4", "S9", "S10"))]
     out["H2"] = n_paired_binary(discordance(per_key(cfg_rows(f, "direct", "greedy", "multi"), "identified"),
                                             per_key(cfg_rows(f, "cot", "greedy", "single"), "identified")))
-    f3 = F[F.scenario == "S3"].assign(fc=lambda d: ((d.verbal_conf >= CONF_HI) & (d.action == "pick")
+    f3 = F[F.scenario.isin(fams("S3"))].assign(fc=lambda d: ((d.verbal_conf >= CONF_HI) & (d.action == "pick")
                                                     & (~d.identified.astype(bool))).astype(float))
     out["H3"] = n_paired_binary(discordance(per_key(cfg_rows(f3, "cot", "greedy", "single"), "fc"),
                                             per_key(cfg_rows(f3, "direct", "greedy", "single"), "fc")))
@@ -334,10 +348,10 @@ def power_analysis(F, T, S, sel, acfg):
     # simulation-based (episode resampling of the pilot)
     grid = acfg.get("n_grid", [20, 40, 80, 160])
     if acfg.get("simulate", True):
-        f6 = F[F.scenario == "S6"]
+        f6 = F[F.scenario.isin(fams("S6"))]
         if f6.model.map(FAMILY).nunique() >= 2:
             out["H5_power_by_n"] = sim_power(lambda d: H5(d, n_perm=200), f6, "key", grid)
-        t7 = T[T.scenario.isin(["S5D", "S5D0"])]
+        t7 = T[T.scenario.isin(fams("S5D", "S5D0"))]
         if len(t7):
             out["H7_power_by_n"] = sim_power(lambda d: H7(d.assign(seed=d.key), acfg.get("m_eq", 0.10)), t7, "seed",
                                              grid)
@@ -385,6 +399,9 @@ def main(argv=None):
     models = [m for m in models if (Path(cfg["out"]) / m).exists()]
     acfg = cfg.get("analysis", {})
     PRIMARY[0] = cfg.get("primary_allocator", "allocator")
+    SMAP.clear()
+    if cfg.get("env", "A") == "B":
+        SMAP.update(ENVB_MAP)
     F, T, S, sel = load(cfg, models)
     fam_F = F[F.model.isin([m for m in models if "thinking" not in m])] if len(F) else F
     res = {"H1": H1(fam_F), "H2": H2(fam_F), "H3": H3(fam_F), "H4": H4(T), "H5": H5(fam_F), "H6": H6(S),
