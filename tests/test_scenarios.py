@@ -370,9 +370,15 @@ def test_baselines_and_wsweep_mock(tmp_path):
         P.main([str(p), "--stage", st, "--model", "mockA"])
     od = tmp_path / "res" / "mockA"
     ex = [json.loads(l) for l in open(od / "policies_extra.jsonl")]
-    assert {r["policy"] for r in ex} == {"rule_perception", "allocator_tree_pf"} and len(ex) == 3 * 2 * 2
-    for r in ex:
-        if r["policy"] == "rule_perception" and r["scenario"] == "S4":
+    from tol.allocator import RULE_GRID
+    n_rules = int(np.prod([len(v) for v in RULE_GRID.values()]))
+    val = [r for r in ex if r["block"] == "validation"]
+    assert len({r["policy"] for r in val}) == n_rules and len(val) == n_rules * 3      # 3 families x 1 seed
+    best = json.load(open(od / "selection_rule.json"))["best_rule"]
+    test = [r for r in ex if r["block"] == "test"]
+    assert {r["policy"] for r in test} == {best, "allocator_tree_pf"} and len(test) == 3 * 2 * 2
+    for r in test:
+        if r["policy"].startswith("rule|") and r["scenario"] == "S4" and best.split("|")[2] == "30.0":
             assert r["intervention"] == "abstain"         # memory frame -> abstain
     w = [json.loads(l) for l in open(od / "policies_w.jsonl")]
     assert {(r["lam_w"], r["lam_c"]) for r in w} == {(2.0, 0.0), (1.0, 0.02)}

@@ -172,16 +172,33 @@ def p_motion_heuristic(env: SimEnv):
     return env.finish(env.call("look_think"), "look_think")
 
 
-def p_rule_perception(env: SimEnv):
-    """Probe-free perception rule (reviewer baseline): stale frame -> abstain; target missing or ambiguous among
-    the detector's candidates -> look again; otherwise answer directly. Same final-action step as every policy."""
+RULE_GRID = dict(theta=(0.5, 1.0, 2.0), stale_max=(30.0, float("inf")), look=("look", "look_sample", "look_think"))
+
+
+def p_rule_perception(env: SimEnv, theta=1.0, stale_max=30.0, look="look"):
+    """Probe-free perception rule (reviewer baseline), parameters selected on validation (RULE_GRID):
+    frame age > stale_max -> abstain; no tags, or not exactly one candidate whose detector score for the
+    instruction's phrase is >= theta x the detector threshold -> `look` (look / look+sample / look+think);
+    otherwise answer directly. Same final-action step as every policy."""
+    from .detector import candidate_set
     f = env.env_feats()
-    if f["memory_age"] > 0:
+    if f["memory_age"] > stale_max:
         env.trace.append(dict(step="allocate", variant="rule", choice="abstain"))
         return env.finish(None, "abstain")
-    choice = "look" if (f["n_tags"] == 0 or f["n_candidates"] != 1) else "none"
-    env.trace.append(dict(step="allocate", variant="rule", choice=choice))
+    cands = candidate_set(env.det_scores or {}, theta * env.ctx.det_threshold)
+    choice = look if (f["n_tags"] == 0 or len(cands) != 1) else "none"
+    env.trace.append(dict(step="allocate", variant="rule", choice=choice, n_cand=len(cands)))
     return env.finish(run_intervention(env, choice, after_probe=False), choice)
+
+
+def rule_name(theta, stale_max, look):
+    return f"rule|{theta}|{stale_max}|{look}"
+
+
+def rule_policies():
+    import itertools
+    return {rule_name(t, s, l): (lambda t, s, l: (lambda env: p_rule_perception(env, t, s, l)))(t, s, l)
+            for t, s, l in itertools.product(*RULE_GRID.values())}
 
 
 def p_learned_pf(env: SimEnv, learner):
@@ -279,7 +296,7 @@ def all_policies(tau_esc=0.7, tau_budget=0.7, table=None, tree=None, tree_pf=Non
     if tree is not None:
         P["allocator_tree"] = lambda env: p_learned(env, tree)
     if extras:                                            # v8.4 baselines; not part of the main stages
-        P["rule_perception"] = p_rule_perception
+        P.update(rule_policies())
         if tree_pf is not None:
             P["allocator_tree_pf"] = lambda env: p_learned_pf(env, tree_pf)
     return P

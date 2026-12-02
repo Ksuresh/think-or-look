@@ -1,1 +1,1 @@
-v8.4 2026-12-02 reviewer additions: perception-rule baseline, probe-free decision tree (stage baselines), wrong-action/compute weight sweep (stage wsweep); plan_extras.yaml
+v8.5 2026-12-02 reviewer additions: perception rule with validation-selected parameters (candidate threshold, staleness limit, kind of look), probe-free decision tree (stage baselines); wrong-action/compute weight sweep (stage wsweep); plan_extras.yaml

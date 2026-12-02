@@ -684,7 +684,6 @@ def stage_lamsweep(cfg, model, shard, workers):
 
 # ---- v8.4: reviewer baselines and weight sensitivity
 
-EXTRA_POLICIES = ("rule_perception", "allocator_tree_pf")
 WEIGHT_GRID = [(0.5, 0.0), (2.0, 0.0), (5.0, 0.0), (1.0, 0.02)]   # (lam_w, lam_c per 1k tokens); main = (1, 0)
 
 
@@ -719,37 +718,53 @@ def _stage3pf(cfg, model, workers):
 
 
 def stage_baselines(cfg, model, shard, workers):
-    """Perception rule and probe-free decision tree on the test block (full arm), main utility weights."""
+    """Reviewer baselines, main utility weights. (1) Perception rule: its parameters (candidate threshold,
+    staleness limit, kind of look) are selected on the validation block; the selected rule runs on the test
+    block. (2) Probe-free decision tree, trained on probe-free calibration utilities (stage3pf)."""
+    import pandas as pd
+    from .allocator import rule_policies
     tree = _stage3pf(cfg, model, workers)
     sel = json.loads((out_dir(cfg, model) / "selection.json").read_text())
     pols = all_policies(sel["tau_esc"], sel["tau_budget"], None, None, tree_pf=tree, extras=True)
+    rules = sorted(rule_policies())
     ctx = build_ctx(cfg, model, perturbed(cfg), est=load_est(cfg, model), final_mode="full")
     ctx.delta = float(sel.get("delta", 0.0))
     path = out_dir(cfg, model) / "policies_extra.jsonl"
-    done = jsonl_done(path, lambda r: (r["key"], r["policy"]))
+    done = jsonl_done(path, lambda r: (r["key"], r["policy"], r["block"]))
 
-    def run(ep):
-        for name in EXTRA_POLICIES:
-            if (ep.key, name) in done:
-                continue
-            res = pols[name](SimEnv(ep, ctx))
-            append(path, dict(key=ep.key, scenario=ep.scenario, seed=ep.seed, model=model, policy=name, arm="full",
-                              utility=res.utility, success=res.success, wrong=res.wrong, abstained=res.abstained,
-                              decision_time=res.decision_time, ktokens=res.ktokens, intervention=res.intervention))
-    parallel(episodes(cfg, ["test"], shard), run, workers)
+    def runner(names, block):
+        def run(ep):
+            for name in names:
+                if (ep.key, name, block) in done:
+                    continue
+                res = pols[name](SimEnv(ep, ctx))
+                append(path, dict(key=ep.key, scenario=ep.scenario, seed=ep.seed, model=model, policy=name,
+                                  block=block, arm="full", utility=res.utility, success=res.success, wrong=res.wrong,
+                                  abstained=res.abstained, decision_time=res.decision_time, ktokens=res.ktokens,
+                                  intervention=res.intervention))
+        return run
+    parallel(episodes(cfg, ["validation"]), runner(rules, "validation"), workers)
+    df = pd.DataFrame(_load(path))
+    v = df[(df.block == "validation") & df.policy.str.startswith("rule|")].groupby("policy").utility.mean()
+    best = v.idxmax()
+    (out_dir(cfg, model) / "selection_rule.json").write_text(json.dumps(
+        dict(best_rule=best, validation_utility={k: round(float(x), 4) for k, x in v.sort_values().items()}), indent=1))
+    print(f"baselines {model}: rule selected on validation = {best} ({v.max():.3f})")
+    parallel(episodes(cfg, ["test"], shard), runner([best, "allocator_tree_pf"], "test"), workers)
     print(f"baselines {model}: done")
 
 
 def stage_wsweep(cfg, model, shard, workers):
     """Secondary: wrong-action penalty and compute cost. At each (lam_w, lam_c) the best fixed configuration is
-    re-selected on validation; the primary allocator, the perception rule and all fixed policies run on the
-    test block (full arm). Estimators, delta and thresholds stay as selected at the main weights."""
+    re-selected on validation; the primary allocator and all fixed policies run on the
+    test block (full arm). Estimators, delta and thresholds stay as selected at the main weights.
+    The perception rule is not re-run here (its parameters are selected at the main weights only)."""
     import pandas as pd
     grid = [tuple(g) for g in cfg.get("weight_sweep", WEIGHT_GRID)]
     sel = json.loads((out_dir(cfg, model) / "selection.json").read_text())
     est = load_est(cfg, model)
     pols = all_policies(sel["tau_esc"], sel["tau_budget"], None, None, extras=True)
-    names = sorted({primary(cfg), "rule_perception"} | {n for n in pols if n.startswith("fixed_")})
+    names = sorted({primary(cfg)} | {n for n in pols if n.startswith("fixed_")})
     path = out_dir(cfg, model) / "policies_w.jsonl"
     done = jsonl_done(path, lambda r: (r["key"], r["policy"], r["lam_w"], r["lam_c"], r["block"]))
     for lw, lc in grid:
