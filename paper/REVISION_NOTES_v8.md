@@ -33,3 +33,12 @@ The ENV-B text is now unconditional (the `\ifenvb` gate is removed). Every ENV-B
 - Leave-one-scenario-out (deferred; text says so).
 - Authors, journal name, short author list (3 `\TBD`).
 - Pre-existing 3 pt overfull box in the amendments table.
+
+# v8.1 (2 Dec 2026): leave-one-scenario-out added
+- Run: code v8.3, `plan_loso.yaml`, one Kaggle session (friend's account, `ACCOUNT L`). Both environments and both models; 390 + 180 test episodes per model; 0 errors.
+- Results are in `results/{final,envb2}/<model>/loso.jsonl` and `analysis/loso.json`.
+- **New Sec. VII-F and Table X.**
+  - Without the memory families, the refit allocator matched the one fit on all families: ENV-A +0.012 [−0.015, 0.039], ENV-B −0.011 [−0.043, 0.022]. It stayed non-inferior to the best fixed policy.
+  - Stale memory did not transfer. ENV-B: without B4 the estimated relocation rate h is 0, and the allocator loses 0.30 and 0.40. ENV-A: the other memory family supplies h, and the losses are 0.06–0.19.
+- **Abstract, discussion and conclusion:** one sentence each. The deviations section says LOSO keeps δ and the best fixed policy selected on validation seeds of all families.
+- The threats paragraph no longer calls LOSO deferred.
