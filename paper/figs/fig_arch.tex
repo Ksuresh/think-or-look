@@ -1,0 +1,42 @@
+\documentclass[tikz,border=2pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usetikzlibrary{positioning,arrows.meta,fit}
+\begin{document}
+\begin{tikzpicture}[font=\footnotesize, >=Stealth,
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, minimum height=9mm, execute at begin node={\hyphenpenalty=10000\relax}},
+  opt/.style={draw, rounded corners=2pt, align=center, inner sep=2pt, minimum width=13mm, minimum height=5.5mm, fill=black!4},
+  fin/.style={draw, rounded corners=2pt, align=center, inner sep=2pt, minimum width=14mm, minimum height=5.5mm, fill=black!8},
+  lab/.style={font=\scriptsize\itshape, text=black!65}]
+\node[box, text width=24mm] (in) {Instruction +\\ current views\\ (or memory frame)};
+\node[box, text width=36mm, right=5mm of in] (perc) {\textbf{Perception-level evidence}\\ frame age $\cdot$ candidate count\\ motion and its uncertainty};
+\node[box, text width=44mm, right=5mm of perc] (alloc) {\textbf{Value-of-information allocator}\\ identification gain $\cdot$ evidence validity\\ time and compute cost};
+\draw[->] (in) -- (perc);
+\draw[->] (perc) -- (alloc);
+% interventions
+\node[opt, below=9mm of perc.south west, anchor=north west, xshift=-14mm] (o0) {abstain now\\(episode ends)};
+\node[opt, right=1.2mm of o0] (o1) {direct};
+\node[opt, right=1.2mm of o1] (o2) {think};
+\node[opt, right=1.2mm of o2] (o3) {sample};
+\node[opt, right=1.2mm of o3] (o4) {look};
+\node[opt, right=1.2mm of o4] (o5) {look +\\think};
+\node[opt, right=1.2mm of o5] (o6) {look +\\sample};
+\node[draw, dashed, rounded corners=3pt, inner sep=2.5pt, fit=(o0)(o6)] (ofit) {};
+\node[lab, anchor=south west] at (ofit.north west) {one choice, before any model call};
+\draw[->] (alloc.south) -- ++(0,-3mm) -| (ofit.north);
+% VLM + final step
+\node[box, text width=22mm, below=7mm of o2, xshift=6mm] (vlm) {VLM decision\\ (tag, or abstain)};
+\node[box, text width=34mm, right=6mm of vlm] (val) {\textbf{Final evidence validity}\\ will the chosen tag still be\\ valid when the arm arrives?};
+\draw[->] (ofit.south -| vlm.north) -- (vlm.north);
+\draw[->] (vlm) -- (val);
+\node[fin, right=6mm of val, yshift=6mm] (f1) {act};
+\node[fin, right=6mm of val] (f2) {re-localize};
+\node[fin, right=6mm of val, yshift=-6mm] (f3) {abstain};
+\draw[->] (val.east) -- (f1.west);
+\draw[->] (val.east) -- (f2.west);
+\draw[->] (val.east) -- (f3.west);
+\draw[->, dashed] (f2.east) -- ++(3mm,0) |- node[lab, pos=0.25, right] {new frame} (f1.east);
+\node[draw, dotted, rounded corners=3pt, inner sep=3pt, fit=(val)(f1)(f3)] (ffit) {};
+\node[lab, anchor=north east] at (ffit.south east) {final-action step, identical for every policy};
+\end{tikzpicture}
+\end{document}

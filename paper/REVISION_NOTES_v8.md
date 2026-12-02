@@ -42,3 +42,27 @@ The ENV-B text is now unconditional (the `\ifenvb` gate is removed). Every ENV-B
   - Stale memory did not transfer. ENV-B: without B4 the estimated relocation rate h is 0, and the allocator loses 0.30 and 0.40. ENV-A: the other memory family supplies h, and the losses are 0.06–0.19.
 - **Abstract, discussion and conclusion:** one sentence each. The deviations section says LOSO keeps δ and the best fixed policy selected on validation seeds of all families.
 - The threats paragraph no longer calls LOSO deferred.
+
+# v8.2 (2 Dec 2026): review response, offline part
+These are changes in response to the internal review (issues 1–6, presentation). The Kaggle part (issue 1 baselines, issue 6 weight sweep) is pending: code v8.4, `plan_extras.yaml`.
+- **Abstract:** rewritten, 420 → 243 words. It now states three findings and the scope (high-level decisions, scripted executor, not grasp control).
+- **Eq. 7 (issue 5):** described as a conservative plug-in approximation of (3). The three approximations are named: candidate-averaged precision; max at averages ≤ expected max (Jensen); worst case over K_a. The decomposition (eq:decomp) stays exact.
+- **H8 statement and contrast (issue 4):** state the A10 amendment (non-inferiority against best fixed, superiority against budget-matched).
+- **Power (issue 4):** H2 (120 episodes vs 429 planned), H1 and H4 are marked underpowered. H2 was supported because the observed effect (0.16) exceeded the planned 0.10.
+- **ENV-B (issue 4):** labelled a post-amendment replication, because the tracker fix came after a run had reached test seeds.
+- **H4 (issues 2 and 4):**
+  - The log loss is reconciled: 0.288 vs 0.193 is the per-prediction average; −0.089 is the per-episode contrast, the registered unit.
+  - Isotonic fallback added as an extra analysis (`scripts/validity_isotonic.py`; `analysis/validity_isotonic.json`):
+    - ENV-A: det − iso −0.027 [−0.076, 0.023].
+    - ENV-B: +0.11 [−0.02, 0.24], p 0.05.
+  - The contribution is repositioned as validity-aware allocation, not a sharper estimator.
+- **Table X:** S10 relabelled "memory + look-alikes".
+- **Limitations:** the evidence flag applies to the probe-based variants only, not the primary allocator. Observation latency is fixed by the simulator.
+- **Statistics:**
+  - Episode-clustered H8 and LOSO results are added (both models share seeds). `tol/analysis.py` now writes `clustered` into the H8 and LOSO output.
+  - ENV-A clustered intervals: H8 [−0.029, 0.003]; vs budget-matched [0.205, 0.333].
+  - ENV-B clustered: H8 [−0.031, 0.059], p 8e-7; vs budget-matched [0.208, 0.388].
+  - The LOSO numbers in the text are now the clustered ones.
+- **0.10 margin:** justified as equal to the registered minimum effect. The intervals exclude losses larger than 0.031.
+- **New Fig. 3:** architecture diagram (`figs/fig_arch.tex`, TikZ).
+- **New Fig. 4:** utility vs price of time, both environments (`scripts/fig_lambda.py`).

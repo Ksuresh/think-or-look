@@ -245,8 +245,13 @@ def H8(T, sel, margin=None):
     t1.update(mean=float(D1.mean()), ci95=r0.get("ci95"), margin=margin, test="non-inferiority" if margin else "superiority",
               superiority_p=r0["p"])
     t2 = t_greater(pd.concat(d2))
+    # Both models see the same scene seeds: clustered by episode, differences averaged over models first
+    c1, c2 = D1.groupby(level=0).mean(), pd.concat(d2).groupby(level=0).mean()
+    k0, k1, k2 = t_greater(c1), t_greater(c1 + (margin or 0.0)), t_greater(c2)
+    clustered = dict(n_episodes=k0["n"], vs_best_fixed=dict(mean=k0["mean"], ci95=k0.get("ci95"), p_ni=k1["p"],
+                     p_superior=k0["p"]), vs_budget_matched=dict(mean=k2["mean"], ci95=k2.get("ci95"), p=k2["p"]))
     per_model = {m: dict(mean=float(d.mean()), n=int(len(d))) for m, d in zip(sel, d1)}
-    return dict(primary=PRIMARY[0], vs_best_fixed=t1, vs_budget_matched=t2, per_model=per_model,
+    return dict(primary=PRIMARY[0], vs_best_fixed=t1, vs_budget_matched=t2, per_model=per_model, clustered=clustered,
                 best_fixed={m: s["best_fixed"] for m, s in sel.items()},
                 p=max(t1["p"], t2["p"]), n=min(t1["n"], t2["n"]), mean=float(D1.mean()))
 
@@ -300,10 +305,14 @@ def loso_table(cfg, models, margin=0.10):
     da, db = pd.concat(pooled_a), pd.concat(pooled_b)
     ra, rb = t_greater(da), t_greater(db)
     ni = t_greater(db + margin)
+    ca, cb = da.groupby(level=0).mean(), db.groupby(level=0).mean()          # clustered by episode
+    kca, kcb, kni = t_greater(ca), t_greater(cb), t_greater(cb + margin)
+    clustered = dict(n_episodes=kca["n"], loso_minus_full=dict(mean=kca["mean"], ci95=kca.get("ci95")),
+                     loso_minus_best_fixed=dict(mean=kcb["mean"], ci95=kcb.get("ci95"), p_noninferior=kni["p"]))
     return dict(per_family=per,
                 loso_minus_full=dict(n=ra["n"], mean=ra["mean"], ci95=ra.get("ci95")),
                 loso_minus_best_fixed=dict(n=rb["n"], mean=rb["mean"], ci95=rb.get("ci95"), p_superior=rb["p"],
-                                           p_noninferior=ni["p"], margin=margin))
+                                           p_noninferior=ni["p"], margin=margin), clustered=clustered)
 
 
 def holm(ps: dict, alpha=ALPHA):
