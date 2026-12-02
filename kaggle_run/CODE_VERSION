@@ -1,1 +1,1 @@
-v8.3 2026-12-02 leave-one-scenario-out stage (loso) over both environments in one session (plan_loso.yaml); ENV-A/ENV-B results unchanged
+v8.4 2026-12-02 reviewer additions: perception-rule baseline, probe-free decision tree (stage baselines), wrong-action/compute weight sweep (stage wsweep); plan_extras.yaml

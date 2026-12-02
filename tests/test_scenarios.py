@@ -351,3 +351,30 @@ def test_plan_loso_jobs_distinct():
     assert len(set(keys)) == len(keys) == 4
     for j in jobs:
         assert (root / j["config"]).exists() and j["stages"] == ["loso"]
+
+
+# ---------------------------------------------------------------- v8.4 reviewer baselines and weight sweep
+
+def test_baselines_and_wsweep_mock(tmp_path):
+    """baselines: rule + probe-free tree on every test episode, no initial model call; wsweep: every grid point
+    on validation and test, best fixed re-selected per point."""
+    import yaml
+    from tol import pipeline as P
+    cfg = yaml.safe_load(Path("configs/mock_pilot.yaml").read_text())
+    cfg.update(out=str(tmp_path / "res"), cache=str(CACHE), scenarios=["S1", "S3", "S4"],
+               seeds={"calibration": [0, 3], "validation": [3, 4], "test": [4, 6]}, workers=2, tau_grid=[0.6],
+               primary_allocator="allocator_probe_free", weight_sweep=[[2.0, 0.0], [1.0, 0.02]])
+    p = tmp_path / "c.yaml"
+    p.write_text(yaml.safe_dump(cfg))
+    for st in ("collect", "fit", "stage3", "validate", "baselines", "wsweep"):
+        P.main([str(p), "--stage", st, "--model", "mockA"])
+    od = tmp_path / "res" / "mockA"
+    ex = [json.loads(l) for l in open(od / "policies_extra.jsonl")]
+    assert {r["policy"] for r in ex} == {"rule_perception", "allocator_tree_pf"} and len(ex) == 3 * 2 * 2
+    for r in ex:
+        if r["policy"] == "rule_perception" and r["scenario"] == "S4":
+            assert r["intervention"] == "abstain"         # memory frame -> abstain
+    w = [json.loads(l) for l in open(od / "policies_w.jsonl")]
+    assert {(r["lam_w"], r["lam_c"]) for r in w} == {(2.0, 0.0), (1.0, 0.02)}
+    assert {r["block"] for r in w} == {"validation", "test"}
+    assert set(json.load(open(od / "selection_w.json"))["best_fixed"]) == {"2.0|0.0", "1.0|0.02"}

@@ -682,6 +682,102 @@ def stage_lamsweep(cfg, model, shard, workers):
     print("lamsweep best fixed per lambda_t:", best)
 
 
+# ---- v8.4: reviewer baselines and weight sensitivity
+
+EXTRA_POLICIES = ("rule_perception", "allocator_tree_pf")
+WEIGHT_GRID = [(0.5, 0.0), (2.0, 0.0), (5.0, 0.0), (1.0, 0.02)]   # (lam_w, lam_c per 1k tokens); main = (1, 0)
+
+
+def _stage3pf(cfg, model, workers):
+    """Probe-free realized utilities on the calibration block (no initial call): a -> final step, for the
+    probe-free decision tree. Model calls are the calibration no-probe calls (cache hits)."""
+    est = load_est(cfg, model)
+    path = out_dir(cfg, model) / "stage3pf.jsonl"
+    done = jsonl_done(path, lambda r: (r["key"], r["intervention"]))
+    ctx = build_ctx(cfg, model, perturbed(cfg), est=est, final_mode="full")
+
+    def run(ep):
+        for a in INTERVENTIONS:
+            if (ep.key, a) in done:
+                continue
+            env = SimEnv(ep, ctx, stage1_override=est.oof.get(ep.key, est.stage1))
+            if SPEC[a][0]:
+                env.look()
+            d = env.call(a)
+            x = env.x(probe=False)
+            res = env.finish(d, a)
+            append(path, dict(key=ep.key, intervention=a, x=x, utility=res.utility, success=res.success,
+                              wrong=res.wrong, abstained=res.abstained, decision_time=res.decision_time,
+                              ktokens=res.ktokens))
+    parallel(episodes(cfg, ["calibration"]), run, workers)
+    rows = _load(path)
+    tree = TreeAllocator(depth=cfg.get("tree_depth", 3), name="tree_pf").fit(rows)
+    with open(out_dir(cfg, model) / "learned_pf.pkl", "wb") as fh:
+        pickle.dump(dict(tree_pf=tree), fh)
+    print(f"stage3pf {model}: {len(rows)} rows")
+    return tree
+
+
+def stage_baselines(cfg, model, shard, workers):
+    """Perception rule and probe-free decision tree on the test block (full arm), main utility weights."""
+    tree = _stage3pf(cfg, model, workers)
+    sel = json.loads((out_dir(cfg, model) / "selection.json").read_text())
+    pols = all_policies(sel["tau_esc"], sel["tau_budget"], None, None, tree_pf=tree, extras=True)
+    ctx = build_ctx(cfg, model, perturbed(cfg), est=load_est(cfg, model), final_mode="full")
+    ctx.delta = float(sel.get("delta", 0.0))
+    path = out_dir(cfg, model) / "policies_extra.jsonl"
+    done = jsonl_done(path, lambda r: (r["key"], r["policy"]))
+
+    def run(ep):
+        for name in EXTRA_POLICIES:
+            if (ep.key, name) in done:
+                continue
+            res = pols[name](SimEnv(ep, ctx))
+            append(path, dict(key=ep.key, scenario=ep.scenario, seed=ep.seed, model=model, policy=name, arm="full",
+                              utility=res.utility, success=res.success, wrong=res.wrong, abstained=res.abstained,
+                              decision_time=res.decision_time, ktokens=res.ktokens, intervention=res.intervention))
+    parallel(episodes(cfg, ["test"], shard), run, workers)
+    print(f"baselines {model}: done")
+
+
+def stage_wsweep(cfg, model, shard, workers):
+    """Secondary: wrong-action penalty and compute cost. At each (lam_w, lam_c) the best fixed configuration is
+    re-selected on validation; the primary allocator, the perception rule and all fixed policies run on the
+    test block (full arm). Estimators, delta and thresholds stay as selected at the main weights."""
+    import pandas as pd
+    grid = [tuple(g) for g in cfg.get("weight_sweep", WEIGHT_GRID)]
+    sel = json.loads((out_dir(cfg, model) / "selection.json").read_text())
+    est = load_est(cfg, model)
+    pols = all_policies(sel["tau_esc"], sel["tau_budget"], None, None, extras=True)
+    names = sorted({primary(cfg), "rule_perception"} | {n for n in pols if n.startswith("fixed_")})
+    path = out_dir(cfg, model) / "policies_w.jsonl"
+    done = jsonl_done(path, lambda r: (r["key"], r["policy"], r["lam_w"], r["lam_c"], r["block"]))
+    for lw, lc in grid:
+        ctx = build_ctx(cfg, model, perturbed(cfg), est=est, final_mode="full")
+        ctx.delta, ctx.lam_w, ctx.lam_c = float(sel.get("delta", 0.0)), float(lw), float(lc)
+        for block in ("validation", "test"):
+            eps_ = episodes(cfg, [block], shard if block == "test" else (0, 1))
+
+            run_names = names if block == "test" else [n for n in names if n.startswith("fixed_")]
+
+            def run(ep, ctx=ctx, lw=lw, lc=lc, block=block, run_names=run_names):
+                for name in run_names:
+                    if (ep.key, name, lw, lc, block) in done:
+                        continue
+                    res = pols[name](SimEnv(ep, ctx))
+                    append(path, dict(key=ep.key, scenario=ep.scenario, seed=ep.seed, model=model, policy=name,
+                                      lam_w=lw, lam_c=lc, block=block, utility=res.utility, success=res.success,
+                                      wrong=res.wrong, abstained=res.abstained, decision_time=res.decision_time,
+                                      ktokens=res.ktokens, intervention=res.intervention))
+            parallel(eps_, run, workers)
+        print(f"wsweep {model}: lam_w={lw} lam_c={lc} done")
+    df = pd.DataFrame(_load(path))
+    v = df[(df.block == "validation") & df.policy.str.startswith("fixed_")]
+    best = {f"{lw}|{lc}": g.groupby("policy").utility.mean().idxmax() for (lw, lc), g in v.groupby(["lam_w", "lam_c"])}
+    (out_dir(cfg, model) / "selection_w.json").write_text(json.dumps(dict(best_fixed=best), indent=1))
+    print("wsweep best fixed:", best)
+
+
 LOSO_GROUPS = {"S5D": ("S5D", "S5D0"), "S5D0": None}   # S5-D and its stopped-belt control leave together
 
 
@@ -722,7 +818,7 @@ def main(argv=None):
     ap.add_argument("config")
     ap.add_argument("--stage", required=True,
                     choices=["smoke", "latency", "latency_refit", "factorial", "collect", "fit", "stage3", "validate", "select", "test",
-                             "sweep", "lamsweep", "loso"])
+                             "sweep", "lamsweep", "loso", "baselines", "wsweep"])
     ap.add_argument("--model", required=True)
     ap.add_argument("--shard", default="0/1")
     ap.add_argument("--workers", type=int, default=None)
@@ -746,7 +842,9 @@ def main(argv=None):
      "test": lambda: stage_test(cfg, a.model, (i, n), w),
      "sweep": lambda: stage_sweep(cfg, a.model, (i, n), w),
      "lamsweep": lambda: stage_lamsweep(cfg, a.model, (i, n), w),
-     "loso": lambda: stage_loso(cfg, a.model, (i, n), w)}
+     "loso": lambda: stage_loso(cfg, a.model, (i, n), w),
+     "baselines": lambda: stage_baselines(cfg, a.model, (i, n), w),
+     "wsweep": lambda: stage_wsweep(cfg, a.model, (i, n), w)}
     try:
         stages[a.stage]()
     except DeadlineReached:

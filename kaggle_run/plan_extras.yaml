@@ -1,0 +1,16 @@
+# Reviewer additions (code v8.4). Needs the finished results of both environments as input
+# (think-or-look-extras-input dataset). Two accounts, run in either order or in parallel:
+#   L: baselines (perception rule + probe-free decision tree), short (~1.5-2 h)
+#   W: wsweep (wrong-action penalty and compute cost), longer; resumable over sessions
+config: configs/kaggle_final.yaml
+accounts:
+  L:
+  - {model: qwen3vl8b, serve: Qwen/Qwen3-VL-8B-Instruct, config: configs/kaggle_final.yaml, stages: [baselines]}
+  - {model: qwen3vl8b, serve: Qwen/Qwen3-VL-8B-Instruct, config: configs/kaggle_envb.yaml, stages: [baselines]}
+  - {model: internvl35-8b, serve: OpenGVLab/InternVL3_5-8B, trust_remote_code: true, config: configs/kaggle_final.yaml, stages: [baselines]}
+  - {model: internvl35-8b, serve: OpenGVLab/InternVL3_5-8B, trust_remote_code: true, config: configs/kaggle_envb.yaml, stages: [baselines]}
+  W:
+  - {model: qwen3vl8b, serve: Qwen/Qwen3-VL-8B-Instruct, config: configs/kaggle_final.yaml, stages: [wsweep]}
+  - {model: qwen3vl8b, serve: Qwen/Qwen3-VL-8B-Instruct, config: configs/kaggle_envb.yaml, stages: [wsweep]}
+  - {model: internvl35-8b, serve: OpenGVLab/InternVL3_5-8B, trust_remote_code: true, config: configs/kaggle_final.yaml, stages: [wsweep]}
+  - {model: internvl35-8b, serve: OpenGVLab/InternVL3_5-8B, trust_remote_code: true, config: configs/kaggle_envb.yaml, stages: [wsweep]}

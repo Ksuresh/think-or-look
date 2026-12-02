@@ -172,6 +172,32 @@ def p_motion_heuristic(env: SimEnv):
     return env.finish(env.call("look_think"), "look_think")
 
 
+def p_rule_perception(env: SimEnv):
+    """Probe-free perception rule (reviewer baseline): stale frame -> abstain; target missing or ambiguous among
+    the detector's candidates -> look again; otherwise answer directly. Same final-action step as every policy."""
+    f = env.env_feats()
+    if f["memory_age"] > 0:
+        env.trace.append(dict(step="allocate", variant="rule", choice="abstain"))
+        return env.finish(None, "abstain")
+    choice = "look" if (f["n_tags"] == 0 or f["n_candidates"] != 1) else "none"
+    env.trace.append(dict(step="allocate", variant="rule", choice=choice))
+    return env.finish(run_intervention(env, choice, after_probe=False), choice)
+
+
+def p_learned_pf(env: SimEnv, learner):
+    """Probe-free learned allocator: same perception features and overhead as the probe-free allocator
+    (no initial model call); predicted realized utility per intervention, abstain valued as in the allocator."""
+    x = env.x(probe=False)
+    values = {a: learner.predict(a, x, env) for a in INTERVENTIONS}
+    values["abstain"] = env.ctx.est.stage1_probe_free.psi_x(x)
+    choice = max(values, key=values.get)
+    env.trace.append(dict(step="allocate", variant=learner.name, choice=choice,
+                          values={k: round(v, 3) for k, v in values.items()}))
+    if choice == "abstain":
+        return env.finish(None, "abstain")
+    return env.finish(run_intervention(env, choice, after_probe=False), choice)
+
+
 def p_learned(env: SimEnv, learner):
     """Table or tree allocator: predicted realized utility per intervention from x."""
     env.call("none", probe=True)
@@ -221,8 +247,8 @@ class TableAllocator:
 class TreeAllocator:
     name = "tree"
 
-    def __init__(self, depth=3):
-        self.depth, self.models = depth, {}
+    def __init__(self, depth=3, name="tree"):
+        self.depth, self.models, self.name = depth, {}, name
 
     def fit(self, rows):
         from sklearn.tree import DecisionTreeRegressor
@@ -239,7 +265,7 @@ class TreeAllocator:
         return float(m.predict([x])[0]) if m is not None else -1e9
 
 
-def all_policies(tau_esc=0.7, tau_budget=0.7, table=None, tree=None):
+def all_policies(tau_esc=0.7, tau_budget=0.7, table=None, tree=None, tree_pf=None, extras=False):
     """name -> callable(env) -> Result."""
     P = {f"fixed_{a}": (lambda a: (lambda env: p_fixed(env, a)))(a) for a in INTERVENTIONS}
     P.update({"conf_escalation": lambda env: p_conf_escalation(env, tau_esc),
@@ -252,4 +278,8 @@ def all_policies(tau_esc=0.7, tau_budget=0.7, table=None, tree=None):
         P["allocator_table"] = lambda env: p_learned(env, table)
     if tree is not None:
         P["allocator_tree"] = lambda env: p_learned(env, tree)
+    if extras:                                            # v8.4 baselines; not part of the main stages
+        P["rule_perception"] = p_rule_perception
+        if tree_pf is not None:
+            P["allocator_tree_pf"] = lambda env: p_learned_pf(env, tree_pf)
     return P
