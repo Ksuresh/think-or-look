@@ -1,0 +1,23 @@
+{
+ "best_rule": "rule|1.0|30.0|look",
+ "validation_utility": {
+  "rule|2.0|inf|look_think": 0.457,
+  "rule|1.0|inf|look_think": 0.4572,
+  "rule|2.0|30.0|look_think": 0.4593,
+  "rule|0.5|inf|look_think": 0.4728,
+  "rule|1.0|30.0|look_think": 0.475,
+  "rule|0.5|30.0|look_think": 0.4892,
+  "rule|0.5|inf|look_sample": 0.4924,
+  "rule|0.5|30.0|look_sample": 0.4997,
+  "rule|1.0|inf|look_sample": 0.5,
+  "rule|2.0|inf|look_sample": 0.5,
+  "rule|1.0|30.0|look_sample": 0.5076,
+  "rule|2.0|30.0|look_sample": 0.5076,
+  "rule|0.5|inf|look": 0.5078,
+  "rule|0.5|30.0|look": 0.5151,
+  "rule|1.0|inf|look": 0.5154,
+  "rule|2.0|inf|look": 0.5154,
+  "rule|2.0|30.0|look": 0.523,
+  "rule|1.0|30.0|look": 0.523
+ }
+}

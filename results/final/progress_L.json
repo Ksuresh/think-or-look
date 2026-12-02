@@ -1,14 +1,18 @@
 {
  "kaggle_final:qwen3vl8b": [
-  "loso"
+  "loso",
+  "baselines"
  ],
  "kaggle_envb:qwen3vl8b": [
-  "loso"
+  "loso",
+  "baselines"
  ],
  "kaggle_final:internvl35-8b": [
-  "loso"
+  "loso",
+  "baselines"
  ],
  "kaggle_envb:internvl35-8b": [
-  "loso"
+  "loso",
+  "baselines"
  ]
 }

@@ -66,3 +66,18 @@ These are changes in response to the internal review (issues 1–6, presentation
 - **0.10 margin:** justified as equal to the registered minimum effect. The intervals exclude losses larger than 0.031.
 - **New Fig. 3:** architecture diagram (`figs/fig_arch.tex`, TikZ).
 - **New Fig. 4:** utility vs price of time, both environments (`scripts/fig_lambda.py`).
+
+# v8.3 (2 Dec 2026): probe-free baselines (review issue 1)
+- **Run:** code v8.5, `plan_extras.yaml` account L (friend's Kaggle session), all 4 jobs, 0 errors. Outputs in `policies_extra.jsonl`, `selection_rule.json`, `stage3pf.jsonl`, `learned_pf.pkl`; `scripts/baselines_table.py` → `analysis/baselines.json`.
+- **Selected rules:** Qwen A rule|1.0|30|look; InternVL A rule|2.0|inf|look; Qwen B rule|2.0|30|look_think; InternVL B rule|2.0|inf|look.
+- **Allocator vs perception rule** (clustered by episode):
+  - ENV-A: +0.030 [−0.004, 0.063], p 0.08.
+  - ENV-B: +0.090 [0.030, 0.149], p 0.003.
+  - Why the rule loses: under occlusion it answered directly in 9–12 of 30 episodes, because exactly one candidate was visible. InternVL's rule (staleness limit ∞) also grasped wrongly in B4.
+  - Where the rule is enough: clear scenes, the stopped-belt control, and Qwen S8.
+- **Allocator vs probe-free tree:** ENV-A +0.025 [−0.011, 0.060], ENV-B +0.023 [−0.015, 0.060], both not significant. The paper says so; what the allocator adds is analytic adaptation to weights and inspectable terms.
+- **Paper changes:**
+  - Method list: baselines (viii) and (ix) added, marked as post-review.
+  - Table VI and Table IX: two new rows each.
+  - New results subsection "Simple probe-free baselines".
+  - One clause added to the abstract.
