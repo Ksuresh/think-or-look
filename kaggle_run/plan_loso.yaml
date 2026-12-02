@@ -1,0 +1,25 @@
+# Leave-one-scenario-out (code v8.3): one session, both environments, both models.
+# Needs the finished results of both environments as input (results_L_*.zip from the repo, see kaggle_run/README_LOSO.md).
+# Each job runs the "loso" stage only: refit on the other families' calibration data, then run the primary
+# allocator on the held-out family's test episodes. Model calls are mostly cache hits.
+config: configs/kaggle_final.yaml
+accounts:
+  L:
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/kaggle_final.yaml
+    stages: [loso]
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/kaggle_envb.yaml
+    stages: [loso]
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    trust_remote_code: true
+    config: configs/kaggle_final.yaml
+    stages: [loso]
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    trust_remote_code: true
+    config: configs/kaggle_envb.yaml
+    stages: [loso]

@@ -414,12 +414,18 @@ def _load(path):
     return [json.loads(l) for l in open(path)] if Path(path).exists() else []
 
 
-def stage_fit(cfg, model):
+def _scn(key: str) -> str:
+    return key.rsplit("-", 1)[0]
+
+
+def fit_estimators(cfg, model, exclude=()):
+    """Fit all estimators from the calibration block. exclude: scenario families left out (leave-one-scenario-out)."""
     od = out_dir(cfg, model)
-    rows = _load(od / "calib_rows.jsonl")
+    ex = set(exclude)
+    rows = [r for r in _load(od / "calib_rows.jsonl") if _scn(r["key"]) not in ex]
     ok = {r.get("batch") for r in rows}           # batches whose episode finished (see stage_collect)
-    perc = [r for r in _load(od / "calib_perception.jsonl") if r.get("batch") in ok]
-    det = [r for r in _load(od / "calib_det.jsonl") if r.get("batch") in ok]
+    perc = [r for r in _load(od / "calib_perception.jsonl") if r.get("batch") in ok and _scn(r["key"]) not in ex]
+    det = [r for r in _load(od / "calib_det.jsonl") if r.get("batch") in ok and _scn(r["key"]) not in ex]
     after = [r for r in rows if r["mode"] == "after_probe"]
     nop = [r for r in rows if r["mode"] == "no_probe"]
     est = Estimators()
@@ -433,6 +439,12 @@ def stage_fit(cfg, model):
     for attr in ("eta", "eps", "sigma", "h", "latency", "tokens", "target_speeds", "speed_prior", "eta_unobserved", "keep_choice"):
         setattr(est, attr, getattr(tmp, attr))
     est.oof = cross_fit_stage1(after, k=cfg.get("cross_fit_k", 5))
+    return est, rows, after
+
+
+def stage_fit(cfg, model):
+    od = out_dir(cfg, model)
+    est, rows, after = fit_estimators(cfg, model)
     with open(od / "estimators.pkl", "wb") as fh:
         pickle.dump(est, fh)
     summ = dict(n_rows=len(rows), n_episodes=len({r['key'] for r in rows}), eps=est.eps, sigma=est.sigma, h=est.h,
@@ -670,12 +682,47 @@ def stage_lamsweep(cfg, model, shard, workers):
     print("lamsweep best fixed per lambda_t:", best)
 
 
+LOSO_GROUPS = {"S5D": ("S5D", "S5D0"), "S5D0": None}   # S5-D and its stopped-belt control leave together
+
+
+def stage_loso(cfg, model, shard, workers):
+    """Leave-one-scenario-out: for each scenario family, refit every estimator on the calibration block of the
+    OTHER families, then run the primary allocator on that family's test episodes (full final-action step).
+    delta and thresholds stay as selected on validation; the comparison policies are the main test runs."""
+    sel = json.loads((out_dir(cfg, model) / "selection.json").read_text())
+    path = out_dir(cfg, model) / "loso.jsonl"
+    done = jsonl_done(path, lambda r: (r["key"], r["policy"]))
+    name = primary(cfg)
+    for scn in cfg["scenarios"]:
+        grp = LOSO_GROUPS.get(scn, (scn,))
+        if grp is None:
+            continue
+        eps_ = [e for e in episodes(cfg, ["test"], shard) if e.scenario in grp]
+        if all((e.key, name) in done for e in eps_):
+            continue
+        est, _, after = fit_estimators(cfg, model, exclude=grp)
+        ctx = build_ctx(cfg, model, perturbed(cfg), est=est, final_mode="full")
+        ctx.delta = float(sel.get("delta", 0.0))
+        pol = all_policies(sel["tau_esc"], sel["tau_budget"], None, None)[name]
+
+        def run(ep, ctx=ctx, pol=pol, grp=grp):
+            if (ep.key, name) in done:
+                return
+            res = pol(SimEnv(ep, ctx))
+            append(path, dict(key=ep.key, scenario=ep.scenario, seed=ep.seed, model=model, policy=name,
+                              held_out="+".join(grp), utility=res.utility, success=res.success, wrong=res.wrong,
+                              abstained=res.abstained, decision_time=res.decision_time,
+                              intervention=res.intervention))
+        parallel(eps_, run, workers)
+        print(f"loso {model}: {'+'.join(grp)} held out ({len(after)} calibration rows left), {len(eps_)} test episodes")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("config")
     ap.add_argument("--stage", required=True,
                     choices=["smoke", "latency", "latency_refit", "factorial", "collect", "fit", "stage3", "validate", "select", "test",
-                             "sweep", "lamsweep"])
+                             "sweep", "lamsweep", "loso"])
     ap.add_argument("--model", required=True)
     ap.add_argument("--shard", default="0/1")
     ap.add_argument("--workers", type=int, default=None)
@@ -698,7 +745,8 @@ def main(argv=None):
      "select": lambda: stage_select(cfg, a.model, w),
      "test": lambda: stage_test(cfg, a.model, (i, n), w),
      "sweep": lambda: stage_sweep(cfg, a.model, (i, n), w),
-     "lamsweep": lambda: stage_lamsweep(cfg, a.model, (i, n), w)}
+     "lamsweep": lambda: stage_lamsweep(cfg, a.model, (i, n), w),
+     "loso": lambda: stage_loso(cfg, a.model, (i, n), w)}
     try:
         stages[a.stage]()
     except DeadlineReached:

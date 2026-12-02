@@ -1,1 +1,1 @@
-v8.2 2026-12-01 ENV-B: belt-aware tracking (constant-velocity prediction on the conveyor); fresh out dir results/envb2; ENV-A unchanged
+v8.3 2026-12-02 leave-one-scenario-out stage (loso) over both environments in one session (plan_loso.yaml); ENV-A/ENV-B results unchanged

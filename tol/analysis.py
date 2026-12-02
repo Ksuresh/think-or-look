@@ -270,6 +270,42 @@ def lam_table(cfg, models):
     return rows
 
 
+def loso_table(cfg, models, margin=0.10):
+    """Secondary: leave-one-scenario-out. Per model and family, the primary allocator refit without that family
+    (loso.jsonl) against (a) the same allocator fit on all families and (b) the validation-selected best fixed
+    configuration, both from the main test run (full arm). Pooled rows give the paired difference over all
+    episodes and models; (b) is also tested for non-inferiority at the H8 margin."""
+    per, pooled_a, pooled_b = [], [], []
+    for m in models:
+        lp, tp = Path(cfg["out"]) / m / "loso.jsonl", Path(cfg["out"]) / m / "policies_test.jsonl"
+        sp = Path(cfg["out"]) / m / "selection.json"
+        if not lp.exists() or not tp.exists() or not sp.exists():
+            continue
+        L, T = _jl(lp), _jl(tp)
+        T = T[T.arm == "full"]
+        bf = json.loads(sp.read_text())["best_fixed"]
+        u = lambda df, pol: df[df.policy == pol].set_index("key").utility
+        for scn, g in L.groupby("scenario"):
+            lo = g.set_index("key").utility
+            full, best = u(T[T.scenario == scn], PRIMARY[0]), u(T[T.scenario == scn], bf)
+            per.append(dict(model=m, scenario=scn, n=int(len(lo)), u_loso=float(lo.mean()),
+                            u_full=float(full.mean()), u_best_fixed=float(best.mean()),
+                            look_rate=float(g.intervention.astype(str).str.startswith("look").mean()),
+                            abstain_rate=float(g.abstained.mean())))
+        lo = L.set_index("key").utility
+        pooled_a.append(paired(lo, u(T, PRIMARY[0])))
+        pooled_b.append(paired(lo, u(T, bf)))
+    if not per:
+        return {}
+    da, db = pd.concat(pooled_a), pd.concat(pooled_b)
+    ra, rb = t_greater(da), t_greater(db)
+    ni = t_greater(db + margin)
+    return dict(per_family=per,
+                loso_minus_full=dict(n=ra["n"], mean=ra["mean"], ci95=ra.get("ci95")),
+                loso_minus_best_fixed=dict(n=rb["n"], mean=rb["mean"], ci95=rb.get("ci95"), p_superior=rb["p"],
+                                           p_noninferior=ni["p"], margin=margin))
+
+
 def holm(ps: dict, alpha=ALPHA):
     order = sorted(ps, key=lambda k: ps[k])
     out, stop = {}, False
@@ -422,6 +458,15 @@ def main(argv=None):
         for r in lt:
             print(f"  {r['model']:16s} lam_t={r['lam_t']:<5} best={r['best_fixed']:18s} diff={r['diff']:+.3f} "
                   f"ci={r['ci95']} p={r['p']:.3g}")
+    lo = loso_table(cfg, models, acfg.get("h8_margin") or 0.10)
+    if lo:
+        (od / "loso.json").write_text(json.dumps(lo, indent=1, default=float))
+        a_, b_ = lo["loso_minus_full"], lo["loso_minus_best_fixed"]
+        print(f"LOSO: refit-without-family minus fit-on-all {a_['mean']:+.3f} ci={a_['ci95']} (n={a_['n']}); "
+              f"minus best fixed {b_['mean']:+.3f} ci={b_['ci95']} p_NI={b_['p_noninferior']:.3g}")
+        for r in lo["per_family"]:
+            print(f"  {r['model']:16s} {r['scenario']:5s} loso={r['u_loso']:+.3f} full={r['u_full']:+.3f} "
+                  f"best_fixed={r['u_best_fixed']:+.3f} look={r['look_rate']:.2f} abstain={r['abstain_rate']:.2f}")
     if a.power:
         pw = power_analysis(fam_F, T, S, sel, acfg)
         (od / "power.json").write_text(json.dumps(pw, indent=1, default=float))

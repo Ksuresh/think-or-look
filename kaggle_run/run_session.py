@@ -91,13 +91,16 @@ def redo_stages(out: Path, prog: dict, stages: list[str], models: list[str], tag
     print(f"[redo] cleared {stages} for {models}")
 
 
-def zip_results(out: Path, account: str):
+def zip_results(out, account: str):
+    """out: one results folder or a list of them (a plan whose jobs use several configs)."""
     stamp = time.strftime("%Y%m%d_%H%M")
     zp = WORK / f"results_{account}_{stamp}.zip"
+    outs = out if isinstance(out, (list, tuple)) else [out]
     with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in out.rglob("*"):
-            if f.is_file():
-                z.write(f, f.relative_to(WORK))
+        for o in outs:
+            for f in Path(o).rglob("*"):
+                if f.is_file():
+                    z.write(f, f.relative_to(WORK))
     for old in WORK.glob(f"results_{account}_*.zip"):        # keep only the newest zip in the output
         if old != zp:
             old.unlink()
@@ -137,15 +140,22 @@ def main():
         redo_stages(out, prog, stages, models, tag=f"{ver}_" + a.redo.replace(",", "_"))
         prog_path.write_text(json.dumps(prog, indent=1))
     status = 0
-    for job in plan["accounts"][a.account]:
+    # A job may name its own config (e.g. leave-one-scenario-out over both environments in one session); its
+    # progress is then kept under "<config stem>:<model>" so the same model in two environments does not clash.
+    jobs = plan["accounts"][a.account]
+    jcfg = lambda j: ROOT / j.get("config", plan["config"])
+    jkey = lambda j: f"{Path(j['config']).stem}:{j['model']}" if "config" in j else j["model"]
+    outs = sorted({str(Path(yaml.safe_load(jcfg(j).read_text())["out"])) for j in jobs} | {str(out)})
+    for job in jobs:
         m = job["model"]
+        pk = jkey(job)
         if a.models and m not in a.models.split(","):
             continue
-        todo = [s for s in job["stages"] if s not in prog.get(m, [])]
+        todo = [s for s in job["stages"] if s not in prog.get(pk, [])]
         if a.stages:
             todo = [s for s in todo if s in a.stages.split(",")]
         if not todo:
-            print(f"[plan] {m}: all stages done")
+            print(f"[plan] {pk}: all stages done")
             continue
         need_server = job.get("serve") is not None and any(s != "fit" for s in todo)
         proc = None
@@ -159,20 +169,20 @@ def main():
                 if left_h <= 0.1:
                     status = 3
                     break
-                cmd = [sys.executable, "-m", "tol.pipeline", str(cfg_path), "--stage", st, "--model", m,
+                cmd = [sys.executable, "-m", "tol.pipeline", str(jcfg(job)), "--stage", st, "--model", m,
                        "--max-hours", f"{left_h:.2f}"]
                 print("$", " ".join(cmd), flush=True)
                 env = dict(os.environ, PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True")
                 rc = subprocess.call(cmd, cwd=ROOT, env=env)
                 if rc == 0:
-                    prog.setdefault(m, []).append(st)
+                    prog.setdefault(pk, []).append(st)
                     prog_path.write_text(json.dumps(prog, indent=1))
-                    zip_results(out, a.account)                       # checkpoint after every stage
+                    zip_results(outs, a.account)                      # checkpoint after every stage
                 elif rc == 3:
                     status = 3
                     break
                 else:
-                    print(f"[plan] {m}/{st} FAILED (exit {rc}); stopping the session (fix first, then resume)", flush=True)
+                    print(f"[plan] {pk}/{st} FAILED (exit {rc}); stopping the session (fix first, then resume)", flush=True)
                     status = 1
                     break
         finally:
@@ -180,8 +190,8 @@ def main():
                 stop(proc)
         if status in (1, 3):
             break
-    zip_results(out, a.account)
-    left = {j["model"]: [s for s in j["stages"] if s not in prog.get(j["model"], [])] for j in plan["accounts"][a.account]}
+    zip_results(outs, a.account)
+    left = {jkey(j): [s for s in j["stages"] if s not in prog.get(jkey(j), [])] for j in jobs}
     print(f"[plan] remaining: {left}")
     print("ALL DONE for this account" if not any(left.values()) else
           "Not finished: save this version's output as a dataset and run another session with --resume.")

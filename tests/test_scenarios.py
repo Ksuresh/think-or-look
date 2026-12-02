@@ -312,3 +312,42 @@ def test_restore_accepts_unpacked_folder(tmp_path, monkeypatch):
         (d / "progress_solo.json").write_text(tag)
     rs.restore(tmp_path / "in")
     assert (work / "results" / "pilot2" / "progress_solo.json").read_text() == "new"
+
+
+# ---------------------------------------------------------------- v8.3 leave-one-scenario-out
+
+def test_loso_mock(tmp_path):
+    """loso: one row per test episode of every family with the primary allocator; the refit for a held-out
+    family uses no calibration rows of that family (S5-D leaves with its control S5-D0)."""
+    import yaml
+    from tol import pipeline as P
+    cfg = yaml.safe_load(Path("configs/mock_pilot.yaml").read_text())
+    cfg.update(out=str(tmp_path / "res"), cache=str(CACHE), scenarios=["S1", "S3", "S5D", "S5D0"],
+               seeds={"calibration": [0, 3], "validation": [3, 4], "test": [4, 6]}, workers=2, tau_grid=[0.6],
+               primary_allocator="allocator_probe_free")
+    p = tmp_path / "c.yaml"
+    p.write_text(yaml.safe_dump(cfg))
+    for st in ("collect", "fit", "stage3", "validate", "loso"):
+        P.main([str(p), "--stage", st, "--model", "mockA"])
+    rows = [json.loads(l) for l in open(tmp_path / "res" / "mockA" / "loso.jsonl")]
+    assert len(rows) == 4 * 2 and {r["policy"] for r in rows} == {"allocator_probe_free"}
+    assert {r["held_out"] for r in rows if r["scenario"] in ("S5D", "S5D0")} == {"S5D+S5D0"}
+    assert {r["held_out"] for r in rows if r["scenario"] == "S3"} == {"S3"}
+    _, rows_ex, _ = P.fit_estimators(cfg, "mockA", exclude=("S3",))
+    assert rows_ex and all(not r["key"].startswith("S3-") for r in rows_ex)
+    _, rows_all, _ = P.fit_estimators(cfg, "mockA")
+    assert any(r["key"].startswith("S3-") for r in rows_all)
+    P.main([str(p), "--stage", "loso", "--model", "mockA"])                 # resumable: nothing added
+    assert len([l for l in open(tmp_path / "res" / "mockA" / "loso.jsonl")]) == 8
+
+
+def test_plan_loso_jobs_distinct():
+    """plan_loso: each job names its config; progress keys (config stem:model) are unique."""
+    import yaml
+    root = Path(__file__).resolve().parents[1]
+    plan = yaml.safe_load(open(root / "kaggle_run" / "plan_loso.yaml"))
+    jobs = plan["accounts"]["L"]
+    keys = [f"{Path(j['config']).stem}:{j['model']}" for j in jobs]
+    assert len(set(keys)) == len(keys) == 4
+    for j in jobs:
+        assert (root / j["config"]).exists() and j["stages"] == ["loso"]
