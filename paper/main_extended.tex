@@ -1,0 +1,734 @@
+% Generated from main.tex by scripts/make_appendix.py: edit main.tex instead.
+\documentclass[journal]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise,nameinlink]{cleveref}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{corollary}{Corollary}
+\newtheorem{definition}{Definition}
+\newtheorem{assumption}{Assumption}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+% Placeholders for content only the experiments can supply. Every one must be gone before submission.
+\newcommand{\TBD}[1]{\textcolor{red}{\textbf{[#1]}}}
+\newcommand{\Sx}[1]{\textsc{S#1}}
+\newcommand{\EnvA}{\textsc{Env-A}}
+\newcommand{\EnvB}{\textsc{Env-B}}
+\DeclareMathOperator*{\argmax}{arg\,max}
+\renewcommand{\Pr}{\mathrm{P}}
+
+\begin{document}
+
+\title{Think More or Look Again? Understanding Inference-Time Scaling under Physical Uncertainty in Robotic Agents \\ {\large (Extended Version)}}
+
+\author{\TBD{Authors and affiliations}%
+\thanks{Code, seeds, results and every model call: \url{https://github.com/Ksuresh/think-or-look}.}}
+
+\markboth{\TBD{Journal name}}{\TBD{Short author list}: Think More or Look Again?}
+
+\maketitle
+
+\begin{abstract}
+A robot that uses a vision-language model (VLM) for high-level decisions can spend extra effort before it acts: reason for longer, sample several answers and vote, or take a new look. We study which of these is worth its time when the uncertainty is physical. We decompose the change in expected utility caused by an intervention into identification, refresh, decay, abstention and cost terms, and derive a value-of-information allocator that chooses among these interventions, acting and abstaining from perception-level features, with an estimate of whether its evidence will still hold when the arm moves. In two simulated environments (colored primitives with segmentation; 35 scanned household objects with an open-vocabulary detector), with two open VLM families, a reasoning checkpoint and pre-registered hypotheses, three findings stand out. First, looking, not thinking, resolves physical uncertainty: from one view no configuration grasped an occluded target, a second view gave 0.50--0.97 success, sampling changed little, and stated confidence stayed near 0.97 on wrong answers. Second, the allocator matched the best fixed configuration selected on validation seeds in both environments (pooled differences $-0.013$ $[-0.029, 0.003]$ and $+0.014$ $[-0.031, 0.059]$, non-inferior at a 0.10 margin), beat budget-matched confidence escalation by 0.27--0.30 and a validation-tuned perception rule in \EnvB{} by 0.09, and beat the best fixed configuration by 0.09--0.22 once decision time cost 0.1 per second; it stayed non-inferior when wrong actions cost from half to five times a success, adapting its abstention without retraining. Third, refit without each scenario family, it transferred to every unseen source of uncertainty except stale memory. The study concerns inference-time allocation for high-level decisions with a scripted executor, not grasp control.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Vision-language models, inference-time scaling, active perception, metareasoning, value of information, robot manipulation, uncertainty.
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+\IEEEPARstart{V}{ision-language} models now sit at the top of many robot stacks, where they read an instruction and a camera image and decide which object to act on~\cite{ahn2022saycan,liang2023cap,huang2022inner}. When a decision is hard, the move borrowed from language models is to spend more compute at inference time: let the model reason step by step~\cite{wei2022cot}, or draw several answers and keep the majority~\cite{wang2023selfconsistency,brown2024monkeys}. In robotics this has become sampling-and-verification for action models~\cite{kwok2025robomonkey,dai2025rover,kwok2026cover,ye2026etts}, search over imagined futures~\cite{chen2026parallelworld}, and learned decisions about when to reason~\cite{dao2026direct,liu2026rarrl}.
+
+A robot differs from a chatbot in two ways that matter here. It can look again: if the target is hidden or the view is old, more computation on the same pixels may not reveal it, while moving the camera might. And the world does not wait: a decision that takes twenty seconds may be right about a scene that no longer exists. Inference latency is known to hurt low-level policies acting on moving targets~\cite{wen2026vlalagbench,black2025rtc}, and choosing between deliberation and information gathering is the subject of value-of-information and metareasoning theory~\cite{howard1966information,russell1991right,gershman2015computational}. What is missing is an account of how a VLM-driven robot should divide effort between computing on the evidence it has and acquiring new evidence, when the evidence itself is going out of date.
+
+This paper's central proposition is that \emph{the value of additional inference depends on the source of physical uncertainty and on the probability that the physical evidence is still valid at execution time}, and that inference effort and evidence acquisition should therefore be allocated jointly. We make the proposition precise and test it. We do not propose new value-of-information theory, which is well established~\cite{howard1966information,russell1991right}; our contribution is a run-time allocation algorithm for robotic agents built on it, together with the measurements needed to evaluate it. The contributions are organized in four parts, in order of novelty. A summary of what we find is given at the end of this section.
+
+\textbf{C1, joint allocation of computation and observation.} A value-of-information allocator that chooses among thinking, sampling, looking, looking-and-thinking, looking-and-sampling, acting and abstaining by maximizing the expected utility defined in \cref{sec:theory}, with outcome probabilities estimated from run-time signals and evidence validity estimated probabilistically from noisy measurements (\cref{sec:method}). Its primary form decides from perception-level features alone, before any model call: the model's own first answer turned out to mislead the allocation more than it informed it.
+
+\textbf{C2, physical evidence validity.} An exact decomposition of the effect of an intervention into identification, refresh and decay terms, with conditions under which computation cannot help, under which a slower configuration loses success, and under which re-localization before acting helps or hurts (\cref{sec:theory}), and a test of how well validity can be predicted from noisy run-time information.
+
+\textbf{C3, uncertainty-specific characterization.} A factorial study across twelve scenario families, two model families and a thinking checkpoint that isolates four axes (a reasoning instruction within the same checkpoint, sampling temperature, candidate count, and an extra view) and reports when each helps, harms or wastes resources, with wrong physical actions and separately calibrated stated confidence and vote agreement.
+
+\textbf{C4, validation.} Two VLM families and a reasoning checkpoint, injected perception errors and moving distractors, compound uncertainty, a swept price of time, a pre-registered protocol with disclosed amendments, and a second environment with scanned household objects, clutter, randomized viewpoints and detector-based perception, including object categories never seen during calibration.
+
+\textbf{Findings in brief.} Looking again is what resolves physical uncertainty: under occlusion, success was zero with one view for every model and every amount of reasoning, and 0.83--0.97 with a second view. Reasoning on the same pixels does not substitute for a view and is often worse than answering directly, and sampling with voting barely changes the answer. Stated confidence stays near 0.97 whether the answer is right or wrong, so escalating on low confidence wastes effort; an allocator that ignores the model's self-report and decides from the scene matches the best fixed configuration selected on validation seeds in both model families, and beats it once time is costly. Stale memory is the hard case: a new view helps only partly, because remembered identities attach to whatever now stands at the remembered place. The same pattern holds in a second environment with scanned household objects and an open-vocabulary detector in place of perfect tags, with smaller margins and more abstention.
+
+\section{Related Work}
+
+\textbf{Metareasoning and the value of information.} Deciding whether to compute more or to act is the problem of rational metareasoning~\cite{russell1991right}, and deciding whether to gather information before acting is the classical value-of-information problem~\cite{howard1966information}. Computational rationality frames both as choosing the computation or observation with the highest expected utility net of its cost~\cite{gershman2015computational}; anytime algorithms make the trade explicit~\cite{zilberstein1996anytime}. For language models, rational metareasoning trains an LLM to reason only when the value of computation justifies it~\cite{desabbata2024ram}; a value-of-information framework decides when an agent should ask a user instead of acting~\cite{dong2026voi}; and embodied agents have been taught to ask before acting~\cite{chen2023aba}. We adopt this framing and add the element specific to physical agents: evidence whose validity decays while the agent deliberates, and observations that can both inform and refresh.
+
+\textbf{Test-time compute in language and vision-language models.} Longer reasoning~\cite{wei2022cot} and repeated sampling with voting or verification~\cite{wang2023selfconsistency,brown2024monkeys,snell2024scaling} raise accuracy on many benchmarks, but not uniformly. Longer reasoning can lower accuracy when tasks contain distractors or spurious features~\cite{gema2025inverse}, and multimodal reasoning models can attend less to the image as their chain grows~\cite{liu2025morethinking}.
+
+\textbf{Test-time scaling and reasoning allocation for robots.} RoboMonkey~\cite{kwok2025robomonkey}, RoVer~\cite{dai2025rover}, CoVer-VLA~\cite{kwok2026cover}, E-TTS~\cite{ye2026etts} and ParallelWorld~\cite{chen2026parallelworld} make extra compute pay off through sampling, verification and simulated rollouts. DIRECT~\cite{dao2026direct} routes between planners of different cost, and RARRL~\cite{liu2026rarrl} learns when and how much a robot agent should reason. Neither treats new observations as an alternative use of the same effort, and neither models how delay invalidates evidence. SCALE modulates perception and action of a VLA from the policy's own uncertainty~\cite{choi2026scale}; our results argue against self-reported uncertainty as the trigger for a high-level VLM, whose stated confidence barely separates right from wrong answers.
+
+\textbf{Latency in physical tasks.} VLALagBench~\cite{wen2026vlalagbench} systematically measures how inference latency of vision-language-action policies affects success on moving targets, finds that latency sensitivity varies strongly across tasks and policies, and fits an empirical model that predicts success from limited calibration data. Real-time chunking keeps a VLA's actions consistent under inference delay~\cite{black2025rtc}, and navigation systems fuse stale VLM advice with a fast planner~\cite{peng2026slowbrain} or let plans expire on a deadline~\cite{iqbal2026staleness}; on-device planners cut redundant reasoning because observations go stale during inference~\cite{lee2026ondevice}. These works study or engineer around the latency of a given policy. We study a different decision: how a high-level VLM should trade identification quality against evidence validity when choosing between reasoning, sampling and new observation. Our motivation that latency hurts on moving targets is shared with this line of work and is not claimed as new.
+
+\textbf{Allocating computation and fresh observation.} The closest work studies a frozen chunked VLA policy and splits a fixed compute budget between refining each action chunk and replanning more often from fresh observations, concluding that the two should be evaluated jointly~\cite{tellez2026refinement}. It does not model evidence validity, high-level VLM decisions or abstention. FOVEA treats the acquisition of high-resolution visual evidence as a complementary axis of inference-time scaling for VLM visual reasoning, without physical time~\cite{liu2026fovea}. An embodied disambiguation system lets a VLM choose between observing further, asking the user and committing to a target, without a cost or staleness model~\cite{liu2026disambiguation}, and budgeted re-perception schedules decide which map entries to re-check from their volatility, without a reasoning trade-off~\cite{ghosh2026memory}. Stale spatial memory in VLM agents has been shown to be a safety failure that agents rarely catch from the image~\cite{sun2026memorylies}; our stale-memory families reproduce this in manipulation and add the question of whether a new view repairs it. To our knowledge, no prior work allocates reasoning, sampling and new observation jointly for a high-level robotic decision using an estimate of evidence validity at execution time. This audit reflects work available in November 2026 and will be repeated before submission.
+
+\textbf{Active perception and information seeking.} Choosing where to look is a long-standing problem in robotics~\cite{bajcsy1988active}. VLMs have been used to propose viewpoints~\cite{sripada2024apvlm}, to trigger viewpoint selection when answers to paraphrased queries disagree~\cite{oloo2026vaptamp}, and to tie interaction to explicit evidence demands~\cite{li2026eviseek}. For web agents, scaling interaction steps can beat scaling reasoning per step~\cite{shen2025thinking}.
+
+\textbf{Uncertainty and correlated errors.} KnowNo calibrates an LLM planner with conformal prediction~\cite{ren2023knowno}; stated LLM confidence is often overconfident~\cite{xiong2024uncertainty}; and different LLMs agree on the same wrong answer far more often than chance~\cite{kim2025correlated}.
+
+\section{A Decision-Theoretic Account}
+\label{sec:theory}
+
+\subsection{Outcomes and utility}
+At $t=0$ the robot receives an instruction and evidence $E_0$: tagged views, each with a capture time. The \emph{correct feasible action} $\alpha^\star$ is either $\textsc{pick}(k^\star)$, if the requested object exists, is a real object and can be grasped by the gripper, or $\textsc{abstain}$ otherwise. The robot applies an intervention $a$ from
+\[
+\mathcal{A}=\{\varnothing,\ \textit{think},\ \textit{sample},\ \textit{look},\ \textit{look+think},\ \textit{look+sample}\},
+\]
+followed by a final-action step that acts immediately, abstains, or re-localizes and only then decides whether to act or abstain (\cref{prop:final}); we write $d_a$ for the resulting final decision. In this section $q_a$, $s_a$, $\pi_a$ and $\rho_a$ describe the whole policy, intervention plus final-action step; \cref{sec:method} estimates them from quantities that describe the intervention's raw output. Every episode ends in exactly one of four outcomes: a correct grasp ($G$), a correct abstention ($A^{+}$), a wrong physical action ($W$: any executed grasp that is not a correct grasp, including a wrong object, a print, an infeasible grasp or a grasp at a stale position), or an unnecessary abstention ($A^{-}$). The utility is
+\begin{equation}
+U=\mathbb{1}[G]+\mathbb{1}[A^{+}]-\lambda_w\mathbb{1}[W]-\lambda_t T-\lambda_c C,
+\label{eq:utility}
+\end{equation}
+with decision time $T$ and compute $C$. The weights are design choices and are reported as a sensitivity analysis (\cref{sec:protocol}).
+
+\subsection{Identification and validity}
+\begin{definition}
+For intervention $a$, let
+$q_a=\Pr(d_a=\alpha^\star=\textsc{pick}(k^\star))$ (correct feasible pick),
+$s_a=\Pr(d_a=\alpha^\star=\textsc{abstain})$ (correct abstention), and
+$\pi_a=\Pr(d_a\text{ is a pick})$.
+Let $\rho_a=\Pr(\text{the grasp succeeds}\mid d_a=\alpha^\star=\textsc{pick}(k^\star))$ be the \emph{validity} of the evidence used to localize $k^\star$, given a correct feasible pick.
+\end{definition}
+Identification here already includes authenticity and feasibility: picking a print or an over-wide object is not a correct feasible pick, whatever the object looks like. Because $\rho_a$ is defined conditionally, the factorization below needs no independence assumption:
+\begin{equation}
+\Pr(G\mid a)=q_a\rho_a,\ \ \Pr(A^{+}\mid a)=s_a,\ \ \Pr(W\mid a)=\pi_a-q_a\rho_a.
+\label{eq:outcomes}
+\end{equation}
+Substituting into \eqref{eq:utility},
+\begin{equation}
+\mathbb{E}[U_a]=(1+\lambda_w)\,q_a\rho_a+s_a-\lambda_w\pi_a-\lambda_t\mathbb{E}[T_a]-\lambda_c\mathbb{E}[C_a].
+\label{eq:expected}
+\end{equation}
+
+\begin{assumption}[Validity depends on the target, not on the reasoning]
+\label{ass:validity}
+Given a correct feasible pick of $k^\star$, validity depends only on the motion of $k^\star$, the delay $\Delta$ between the last frame that localizes $k^\star$ and execution, the age $M$ of the scene memory in that frame, and the quality of localization and identity tracking; not on how the decision was reached. We write $\rho_a=\rho(\Delta_a,M_a)$.
+\end{assumption}
+
+\emph{Geometric and tracking validity.} Two different things can go wrong after a correct pick, and we keep them apart. \emph{Geometric validity} $\rho^\text{geo}(\Delta,M)$ is the probability that the object really is within tolerance of the grasp point, given that the grasp point belongs to the selected object. \emph{Tracking validity} is the probability that it does belong to it: every time the selected tag is carried from one frame to another by the tracker (a \emph{hand-off}), its identity is kept with probability $1-\epsilon$. If $n$ hand-offs separate the frame in which the decision selected the tag from the frame that supplies the grasp point, and hand-off failures are independent of geometric error, then
+\begin{equation}
+\rho=(1-\epsilon)^{n}\,\rho^\text{geo}(\Delta,M).
+\label{eq:validity-split}
+\end{equation}
+Acting on the frame the decision was made from involves $n=0$ hand-offs; re-localization adds exactly one. The identity-switch rate therefore enters once per hand-off and nowhere else.
+
+\subsection{An exact decomposition}
+Let $a=\varnothing$ denote acting on the cheapest decision, and define the counterfactual validity $\tilde\rho_a=\rho(\tilde\Delta_a,M_\varnothing)$ that the cheapest decision's evidence would have if the arm moved at $a$'s execution time, so $\tilde\Delta_a=\Delta_\varnothing+(T_a-T_\varnothing)$.
+
+\begin{proposition}[Decomposition]
+\label{prop:decomp}
+For every $a\in\mathcal{A}$, including combined interventions,
+\begin{align}
+&\mathbb{E}[U_a]-\mathbb{E}[U_\varnothing]\nonumber\\
+&=(1+\lambda_w)\big[\underbrace{(q_a-q_\varnothing)\rho_a}_{\text{identification gain}}
++\underbrace{q_\varnothing(\rho_a-\tilde\rho_a)}_{\text{refresh}}
+-\underbrace{q_\varnothing(\rho_\varnothing-\tilde\rho_a)}_{\text{decay}}\big]\nonumber\\
+&\quad+\underbrace{(s_a-s_\varnothing)}_{\text{abstention}}
+-\lambda_w(\pi_a-\pi_\varnothing)\nonumber\\
+&\quad-\lambda_t(\mathbb{E}[T_a]-\mathbb{E}[T_\varnothing])-\lambda_c(\mathbb{E}[C_a]-\mathbb{E}[C_\varnothing]).
+\label{eq:decomp}
+\end{align}
+\end{proposition}
+\begin{proof}
+From \eqref{eq:expected}, the difference equals $(1+\lambda_w)(q_a\rho_a-q_\varnothing\rho_\varnothing)+(s_a-s_\varnothing)-\lambda_w(\pi_a-\pi_\varnothing)$ minus the time and compute terms. Adding and subtracting $q_\varnothing\rho_a$ and $q_\varnothing\tilde\rho_a$ gives $q_a\rho_a-q_\varnothing\rho_\varnothing=(q_a-q_\varnothing)\rho_a+q_\varnothing(\rho_a-\tilde\rho_a)+q_\varnothing(\tilde\rho_a-\rho_\varnothing)$, which is the bracket. No term appears twice, and no property of $a$ is used.
+\end{proof}
+
+The identification gain is the value of computation for \textit{think} and \textit{sample} and the information value of a new view for \textit{look}; the refresh term is what a new view adds simply by being newer; the decay term is what any intervention loses by taking time. For interventions that do not acquire a frame localizing $k^\star$, $\Delta_a=\tilde\Delta_a$ and $M_a=M_\varnothing$, so by \cref{ass:validity} $\rho_a=\tilde\rho_a$ and the refresh term is zero. Re-localization before acting, which captures a new frame without calling the model, changes only $\rho$; in \eqref{eq:decomp} it contributes refresh and decay but no identification gain.
+
+\subsection{Consequences and their limits}
+The next three results are elementary. We state them with their assumptions because each yields a prediction the experiments can falsify, and because each can fail outside its assumptions.
+
+\begin{proposition}[When computation cannot help]
+\label{prop:unobserved}
+If $\alpha^\star$ is conditionally independent of the evidence $E$ given the robot's prior, then for any computation $f(E)$, $\Pr(f(E)=\alpha^\star)\le\max_\alpha\Pr(\alpha^\star=\alpha)$.
+\end{proposition}
+\begin{proof}
+$\Pr(f(E)=\alpha^\star)=\sum_e\Pr(e)\Pr(\alpha^\star=f(e)\mid e)=\sum_e\Pr(e)\Pr(\alpha^\star=f(e))\le\max_\alpha\Pr(\alpha^\star=\alpha)$.
+\end{proof}
+\begin{remark}
+Occlusion does not imply conditional independence. A shelf, a gap among objects or the wording of the instruction can carry information about what is hidden, and a reasoning model can exploit it. \EnvA{} adds empty shelves at random to keep such cues weak. We therefore test how far reasoning and sampling exceed the prior bound in occluded and stale scenarios, rather than assuming they cannot.
+\end{remark}
+
+\begin{proposition}[Crossover under constant speed]
+\label{prop:crossover}
+Suppose $k^\star$ moves at a known constant speed $v$, localization is exact, latencies are deterministic, the executor succeeds iff the target lies within $r$ of the grasp point, and no re-localization is used. Comparing a configuration with latency $\tau_a$ to the cheap one with $\tau_\varnothing<\tau_a$ on the same evidence, $\Pr(G\mid a)>\Pr(G\mid\varnothing)$ iff $q_a\mathbb{1}[v\tau_a\le r]>q_\varnothing\mathbb{1}[v\tau_\varnothing\le r]$. Hence $a$ cannot raise success for $v>r/\tau_a$, and lowers it for $r/\tau_a<v\le r/\tau_\varnothing$ whenever $q_\varnothing>0$.
+\end{proposition}
+\begin{remark}
+This is a property of the assumed executor and motion model, not a law of robotics. In \EnvA{} the scripted executor implements exactly this success rule, so an observed crossover there would only reproduce the rule. We therefore do not treat it as evidence. The empirical question is different: can validity be \emph{predicted} from noisy run-time estimates of speed, position, latency and identity, and does the allocator choose well when it must rely on those predictions (H4)?
+\end{remark}
+
+\begin{proposition}[When re-localization helps]
+\label{prop:relocalize}
+Let re-localization capture a new frame, taking time $\tau_\text{rc}$ and compute $c_\text{rc}$, in which the selected object is detected, and let the decision's own frame supply the grasp point otherwise ($n=0$). Assume $\rho^\text{geo}(\tau_\text{rc},0)>0$. By \eqref{eq:validity-split}, re-localization raises the probability of a correct grasp iff
+\[
+\epsilon<\epsilon^\star=1-\rho^\text{geo}(\Delta_a,M_a)/\rho^\text{geo}(\tau_\text{rc},0),
+\]
+where $\epsilon^\star\le1$. If $\epsilon^\star\le0$, that is, if the old evidence is at least as valid as freshly re-localized evidence, re-localization cannot help for any $\epsilon\ge0$. If $\rho^\text{geo}(\tau_\text{rc},0)=0$, it cannot produce a correct grasp at all and never helps. When $\epsilon<\epsilon^\star$, re-localization raises expected utility iff, in addition, $(1+\lambda_w)q_a[(1-\epsilon)\rho^\text{geo}(\tau_\text{rc},0)-\rho^\text{geo}(\Delta_a,M_a)]>\lambda_t\tau_\text{rc}+\lambda_c c_\text{rc}$.
+\end{proposition}
+\begin{proof}
+With re-localization, $\Pr(G\mid a)=q_a(1-\epsilon)\rho^\text{geo}(\tau_\text{rc},0)$; without, $q_a\rho^\text{geo}(\Delta_a,M_a)$. Compare, and substitute into \eqref{eq:expected} with the added time and compute.
+\end{proof}
+\begin{remark}
+In a static scene with fresh evidence, $\rho^\text{geo}(\Delta_a,M_a)=\rho^\text{geo}(\tau_\text{rc},0)$, so $\epsilon^\star=0$ and re-localization can only hurt. It helps a policy only when the evidence has decayed enough to outweigh the tracking risk and its cost. \Cref{prop:final} removes the assumption that the object is detected in the new frame.
+\end{remark}
+
+\begin{proposition}[Final action]
+\label{prop:final}
+Let the decision produced by an intervention be a pick of tag $\hat k$, and, all given everything observed so far, let $p$ be the probability that $\hat k$ is the correct feasible action, $\psi$ the probability that abstaining is correct, and $\eta$ the predicted probability that $\hat k$ will be detected in a re-localization frame. Write $\rho_\text{now}$ for the validity of acting now from the decision's frame, $\rho_\text{rc}=(1-\epsilon)\rho^\text{geo}(\tau_\text{rc},0)$ for acting from a re-localization frame in which $\hat k$ is detected, and $\rho_\text{late}$ for acting from the decision's frame after the re-localization delay, which is the fallback when $\hat k$ is not detected. We assume that re-localization changes only where the selected object is believed to be, not which object was selected or whether abstaining is correct: the model is not called again, so $p$ and $\psi$ are the same before and after the re-localization frame, and only validity is updated. With $g(\rho)=(1+\lambda_w)p\rho-\lambda_w$, the expected utilities of the remaining options are
+\begin{align*}
+U_\text{act}&=g(\rho_\text{now}),\\
+U_\text{rc}&=\eta\max\{g(\rho_\text{rc}),\psi\}+(1-\eta)\max\{g(\rho_\text{late}),\psi\}\\
+&\quad-\lambda_t\tau_\text{rc}-\lambda_c c_\text{rc},\\
+U_\text{abs}&=\psi,
+\end{align*}
+and the optimal final action is the one with the largest. Without re-localization this reduces to acting iff $p\rho_\text{now}\ge(\lambda_w+\psi)/(1+\lambda_w)$. If the intervention's output is an abstention, there is no tag to act on and the final action is to abstain.
+\end{proposition}
+\begin{proof}
+Acting yields a correct grasp with probability $p\rho$ and a wrong action otherwise, so its utility is $p\rho-\lambda_w(1-p\rho)=g(\rho)$; abstaining yields $\psi$. After a re-localization frame has been acquired the robot again chooses between acting and abstaining, with $\rho_\text{rc}$ if $\hat k$ was detected and $\rho_\text{late}$ if not; averaging over detection gives the expression, and the time and compute of re-localization are charged once.
+\end{proof}
+\begin{remark}
+Abstention must be compared with re-localization, not decided before it: evidence that is too stale to act on may become good enough once refreshed. Before the re-localization frame exists, only its predicted detectability $\eta$ can be used; its actual content is used only after it has been acquired. \Cref{prop:relocalize} is the special case $\eta=1$ comparing $U_\text{rc}$ with $U_\text{act}$.
+\end{remark}
+
+\subsection{Pre-registered hypotheses}
+\begin{itemize}
+\item \textbf{H1} (ambiguity): reasoning and candidate count raise $q$ in look-alike scenarios (\Sx{2}) more than in occlusion scenarios (\Sx{3}).
+\item \textbf{H2} (\cref{prop:unobserved}): in occluded and stale scenarios (\Sx{3}, \Sx{4}, \Sx{9}, \Sx{10}), the gain of reasoning and sampling over the prior bound is smaller than the gain of looking. Where reasoning does exceed the bound, we report which cue it exploited.
+\item \textbf{H3}: under occlusion, the reasoning instruction raises the false-confidence rate of stated confidence.
+\item \textbf{H4} (C2): with perturbed perception, the probabilistic validity estimator predicts held-out grasp validity better (log loss, calibration) than the deterministic estimator, and allocation based on it achieves higher utility in moving scenes.
+\item \textbf{H5}: in the print scenario (\Sx{6}), vote share stays high on wrong answers, and model families err together more often than independence predicts.
+\item \textbf{H6} (\cref{prop:relocalize}): sweeping the identity-swap rate, re-localization helps a policy when the measured swap rate is below the predicted break-even $\epsilon^\star$ and not above it; in static scenes it does not help.
+\item \textbf{H7}: motion of a non-target object (\Sx{5}-D) does not change the allocator's choice relative to the static counterpart; a motion-triggered heuristic does.
+\item \textbf{H8} (C1, C4): with all of its overhead charged (initial call, perception front-end, allocator computation), the allocator achieves higher utility than the best fixed configuration and the budget-matched baseline on held-out seeds, with equal access to re-localization, and the advantage persists under leave-one-scenario-out and on unseen objects in \EnvB. Amended before the final runs (A10, \cref{sec:deviations}): against the best fixed configuration, non-inferiority with margin 0.10 replaces superiority; against budget-matched escalation, superiority is kept.
+\end{itemize}
+The hypotheses are listed as registered. Amendments made on pilot data before the final runs, including the change of the H8 comparison with the best fixed configuration from superiority to non-inferiority, are listed in \cref{sec:deviations}.
+
+\section{Testbeds}
+\label{sec:testbeds}
+
+\subsection{\EnvA: controlled tabletop}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figs/fig_scenarios.pdf}
+  \caption{The twelve scenario families of \EnvA{} (seed 3). For each family, the overhead view given to every configuration (upper row of each band; a 60\,s old memory frame in \Sx{4} and \Sx{10}) and the side view added by \emph{look}, rendered 2\,s later (lower row). Tags are drawn only on objects visible in that view.}
+  \label{fig:scenarios}
+\end{figure*}
+
+\EnvA{} is built in MuJoCo~\cite{todorov2012mujoco} on a $0.8\times0.6$\,m table with 10\,cm squares. Objects are colored blocks, cylinders and balls; raised shelves hide whatever is beneath them from the overhead camera. Poses are set kinematically. The overhead camera is the default view; the side camera sits low in front of the table and sees under the shelves. Following set-of-mark prompting~\cite{yang2023som}, a numbered tag is drawn next to each detected object and keeps its number across views. Tag numbers are shuffled per episode, the overhead light casts no shadows, and empty shelves appear at random where nothing is hidden, so that neither cue gives the answer away.
+
+\Cref{tab:scenarios} lists twelve scenario families: eight base families and four variants that separate effects the base families confound. \Sx{5}-D has a static target and a moving distractor, separating task-relevant motion from motion in general. \Sx{5}-S has a target moving below the motion detector's threshold. \Sx{9} combines motion with partial occlusion, and \Sx{10} combines stale memory with look-alikes. For H7, each \Sx{5}-D episode has a matched counterpart (\Sx{5}-D0) with the same seed and scene but the belt stopped; it is a control, not a thirteenth family. A test suite checks each family's defining property for every seed. \Sx{6} and \Sx{7} have abstain and pick variants in equal numbers.
+
+\begin{table}[t]
+\centering
+\caption{Scenario families in \EnvA{} and the hypotheses each tests.}
+\label{tab:scenarios}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}p{0.09\columnwidth}p{0.52\columnwidth}p{0.17\columnwidth}p{0.14\columnwidth}@{}}
+\toprule
+ & Source of uncertainty & $\alpha^\star$ & Tests \\
+\midrule
+\Sx{1} & none; target clearly visible & pick & waste \\
+\Sx{2} & look-alikes differing in size or relation & pick & H1 \\
+\Sx{3} & target under a shelf; similar decoy visible & pick & H1--H3 \\
+\Sx{4} & overhead view 60\,s old; target moved, another object in its place & pick & H2 \\
+\Sx{5} & look-alikes on a belt (speed varied) & pick & H4, H6 \\
+\Sx{5}-D & static target, moving distractor & pick & H7 \\
+\Sx{5}-S & target moving below detection threshold & pick & H4 \\
+\Sx{6} & flat print vs.\ real cylinder, identical from above & abstain / pick & H5 \\
+\Sx{7} & target 6.0--6.8\,cm vs.\ 10--12\,cm wide; gripper 8\,cm & pick / abstain & feasibility \\
+\Sx{8} & two identical candidates; reference under a shelf & pick & H2 \\
+\Sx{9} & moving target, partly occluded & pick & H2, H4 \\
+\Sx{10} & stale memory and look-alikes & pick & H1, H2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Perception perturbations.} By default, tags come from segmentation and are perfect. Every \EnvA{} episode is also run with a perturbed perception layer: tag positions with Gaussian error of standard deviation $\sigma_\text{loc}$, each visible object missed with probability $p_\text{miss}$, and the identities of two nearby tags swapped between frames with probability $p_\text{swap}$. The motion estimate, the tracker and the grasp point all use the perturbed tags. H6 sweeps $p_\text{swap}$. The defaults are $\sigma_\text{loc}=6$\,mm, $p_\text{miss}=0.03$ and $p_\text{swap}=0.02$, set before the pilot. They are smaller than the localization error of the \EnvB{} detector (about 3\,cm, \cref{sec:envb}), so \EnvA{} is the gentler of the two settings.
+
+\textbf{Memory frames.} In \Sx{4} and \Sx{10} the overhead view is a 60\,s old frame from the robot's scene memory, and the prompt says so. A tracker cannot follow identities across such a gap, so when a fresh frame is taken (by \emph{look} or by re-localization), tags from the memory frame are associated with current detections by position: greedy nearest pairs within 5\,cm, an object standing at a remembered spot inheriting that spot's tag. Since both families put another object where the target used to be, the remembered target tag attaches to that object in every fresh frame. Identity swaps of the perturbed layer apply only to hand-offs between frames of continuous tracking.
+
+\subsection{\EnvB: scanned objects and detector-based perception}
+\label{sec:envb}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figs/fig_envb.pdf}
+  \caption{The six scenario families of \EnvB{} (test seed 41, whose targets come from held-out categories). Upper row: the head-camera view given to every configuration (in B4 a 60\,s old memory frame); lower row: the far-side view added by \emph{look}, 2\,s later. Raw renders: at run time tags come from the OWLv2 detector. The yellow circle marks the target for the reader and is not shown to the model; in B3 and B9 the target is hidden from the head camera.}
+  \label{fig:envb}
+\end{figure*}
+
+\EnvB{} asks whether the findings are artifacts of \EnvA{}: colored primitives, a fixed overhead camera and perfect tags from segmentation. It keeps the decision layer, the prompts' structure and the utility weights, and changes the objects, the cameras and the perception (\cref{fig:envb}).
+
+\textbf{Scenes.} A $1.0\times0.7$\,m table in MuJoCo holds three to eight objects (mean 5.7) from Google Scanned Objects~\cite{downs2022gso}, 35 meshes in all, centred and set on the table surface. Target items come from \emph{calibration} categories (flower pots, orchid pots, bowls) or \emph{held-out} categories (mugs, a cup, shoes); held-out categories appear only in test scenes, as the target in odd test seeds. Tall lunch boxes and a cereal box serve as occluders, and a clock, a hammer, a frying pan and stacking cups as clutter. The default view is an oblique head camera whose azimuth ($\pm15^\circ$), distance and height are randomized per episode; \emph{look} adds a camera on the far side of the table, its azimuth randomized by $\pm25^\circ$. Lighting is randomized.
+
+\textbf{Perception.} There is no segmentation oracle. OWLv2~\cite{minderer2023owlv2} scores every image with one query per object category in a single pass; boxes scoring at least 0.15 are kept after non-maximum suppression, a box at least 60\% contained in a stronger one or whose table position lies within 4\,cm of a stronger one is dropped, and so is a box whose centre back-projects onto the bare table. A tag is drawn at each remaining box centre. The grasp point is the box centre back-projected through the camera with the median rendered depth inside the central half of the box, as a depth sensor would give it. Identities are carried across frames by Hungarian assignment of table positions~\cite{kuhn1955hungarian} within a 6\,cm gate; positions on the conveyor are first advanced at the belt speed, which the agent is also told. Simulator state is used only to score outcomes. On a check set of four calibration seeds per family, the detector found 92--100\% of objects with no false positives, localized them within 2.8--3.2\,cm, and kept identities in 90--100\% of frame-to-frame hand-offs (77\% across the memory gap of B4); it never tagged the B3 target from the head camera and tagged it from the side camera in every case.
+
+\textbf{Families and executor.} \Cref{tab:envb-scen} lists six families, chosen to match the \EnvA{} families with the same source of uncertainty; the print, feasibility and variant families of \EnvA{} have no counterpart. The executor is the scripted one of \cref{sec:testbeds} with an object-dependent tolerance: a grasp succeeds if the target's centre lies within $\max(3\,\text{cm}, 0.8\,\times$ its footprint radius$)$ of the grasp point at execution time. The validity radius is $r=5$\,cm.
+
+\begin{table}[t]
+\centering
+\caption{Scenario families in \EnvB{} and their \EnvA{} counterparts.}
+\label{tab:envb-scen}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}p{0.08\columnwidth}p{0.62\columnwidth}p{0.11\columnwidth}p{0.12\columnwidth}@{}}
+\toprule
+ & Source of uncertainty & \EnvA & Tests \\
+\midrule
+B1 & none; target visible among clutter & \Sx{1} & waste \\
+B2 & same mesh at 0.75$\times$ and 1.3$\times$; instruction names the size & \Sx{2} & H1 \\
+B3 & target behind a tall occluder from the head camera & \Sx{3} & H1--H3 \\
+B4 & head view 60\,s old; target moved, a same-category object of another colour at its old place & \Sx{4} & H2 \\
+B5 & size look-alikes on a belt, 1--4\,cm/s & \Sx{5} & H4 \\
+B9 & target on the belt (1--2\,cm/s), hidden from the head camera & \Sx{9} & H2, H4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Executor and time}
+The executor is scripted: the arm moves to the grasp point of the chosen tag from the most recent frame acquired by the policy in which the tag appears (the decision's frame, or the re-localization frame if one was taken and the tag was detected in it), and the outcome is scored against simulator state at execution time (success iff the object there is the target, is real, is at most 8\,cm wide and lies within $r=3$\,cm). Model calls advance a simulated clock by their measured wall-clock latency scaled by $\kappa$ (1 by default); a new view costs $T_\text{look}=2$\,s and re-localization $\tau_\text{rc}=0.5$\,s. Every observation is rendered when the policy's clock reaches it. The scripted executor is a limitation (\cref{sec:discussion}).
+
+\section{Value-of-Information Allocation}
+\label{sec:method}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figs/fig_arch.pdf}
+  \caption{The probe-free allocator. From perception-level evidence alone it chooses one intervention, or immediate abstention, before any model call; the model then decides, and the final-action step, shared by every policy, acts, re-localizes or abstains according to the predicted validity of the chosen tag at execution time.}
+  \label{fig:arch}
+\end{figure*}
+
+\Cref{fig:arch} summarizes the primary allocator. 
+The allocator chooses $a^\star=\argmax_a\hat U_a$, where $\hat U_a$ is the estimate of \eqref{eq:expected} for intervention $a$ followed by the final-action step of \cref{prop:final} (\cref{sec:planning}). To keep the final-action step out of anything that is learned, the allocator estimates quantities that describe the intervention's \emph{raw} output, marked with a circle: $q^\circ_a$, $s^\circ_a$ and $\pi^\circ_a$ are the probabilities that the raw output is a correct feasible pick, a correct abstention and a pick (\cref{sec:outcome-model}). Together with validity (\cref{sec:validity}), predicted detectability, and time and compute, these determine the policy-level $q_a$, $s_a$, $\pi_a$ of \cref{sec:theory} through the final-action step, which is applied analytically. All estimators are fitted on calibration data and use only run-time signals.
+
+\subsection{Run-time signals}
+\label{sec:signals}
+The primary allocator decides before any model call, from perception-level features alone (\cref{fig:arch}). Its feature vector $x$ holds the age of the newest frame (zero for a current view, the memory age for a remembered one), the number of tags, and, for a \emph{candidate set} $\mathcal{C}$, the number of candidates and the estimated speed and speed uncertainty of the fastest candidate. $\mathcal{C}$ contains the tags whose open-vocabulary detector score for the instruction's object phrase exceeds a threshold; the same open-vocabulary detector (OWLv2~\cite{minderer2023owlv2}) is used for this in \EnvA{}, although tags themselves come from segmentation there. Motion of tags outside $\mathcal{C}$ does not enter $x$. The chosen intervention is the first model call of the episode. The probe-based variant (\cref{sec:probebased}), kept as an ablation, first makes the cheapest decision (direct answer, greedy decoding, current views) and adds that decision's calibrated stated confidence, its evidence flag (\textit{sufficient}, \textit{missing}, \textit{ambiguous}), whether it abstained, and the speed of the chosen tag.
+
+\subsection{Outcome model}
+\label{sec:outcome-model}
+For each intervention $a$, a multinomial logistic regression with $\ell_2$ penalty maps $x$ to the probabilities of four time-free identification outcomes of the intervention's \emph{own output}, before any final-action step: correct feasible pick, correct abstention, other pick, unnecessary abstention. This gives $\hat q^\circ_a$, $\hat s^\circ_a$ and $\hat\pi^\circ_a=\hat q^\circ_a+\Pr(\text{other pick})$. The final-action step is not learned into these models; it is applied analytically when planning (\cref{sec:planning}), so that planning and execution follow the same policy.
+
+\emph{Where the training labels come from.} For \textit{think} and \textit{sample}, the evidence is unchanged and identification does not depend on when the decision is made, so labels come from the logged factorial. For interventions that acquire a new view, the content of that view depends on when it is taken: a target that was partly visible at $t=0$ may be hidden when the view is taken after a five-second call. Labels for \textit{look}, \textit{look+think} and \textit{look+sample} therefore come from \emph{live sequential calibration runs}, in which the view is rendered at the time it would be taken (for the primary allocator immediately; for the probe-based variant after the cheap call, with the clock advanced by its latency); each intervention is run as a separate branch from the same initial state. On static families we also fit factorial-based estimates and report how far they differ from live ones, and on \Sx{5}, \Sx{9} and \Sx{5}-S we report the size of the mismatch.
+
+\subsection{Training sequence}
+\label{sec:training}
+All models are fitted on the calibration block with $K$-fold cross-fitting, in an order that avoids circular dependencies. \emph{Stage 1} fits decision-level estimators: for each intervention, the probability $p$ that a produced pick is the correct feasible action, given $x$ and the produced answer (isotonic calibration of the answer's stated confidence or vote share, followed by logistic regression on $x$), and the probability $\psi$ that abstaining is correct, given $x$. \emph{Stage 2} fits the intervention-level outcome models of \cref{sec:outcome-model} on the raw outputs of each intervention. Neither stage uses the final-action rule or the utility weights. The decision rule is then applied analytically, at planning time (\cref{sec:planning}) and at the final step (\cref{sec:decision-rule}), to the outputs of stages 1 and 2. This orders the dependencies as raw estimators first, decision rule second, and it removes the circularity of training outcome models on decisions that already passed the rule. When the weights change in the sensitivity analysis, the final-action rule changes and with it the policy-level outcome probabilities, but these are recomputed analytically from the same stage-1 and stage-2 models, so no model is refitted. \emph{Stage 3} is evaluation only: the final-action step of \cref{prop:final} is applied to every logged decision, using out-of-fold stage-1 predictions and the validity of \cref{sec:validity}, to obtain the realized utilities used by the table and tree baselines and by the predicted-versus-realized check. Both the immediate-execution and the re-localization branch are rendered and scored for every logged decision, so stage 3 needs no new model calls and is simply recomputed when the weights change.
+
+\subsection{Probabilistic validity}
+\label{sec:validity}
+Validity is estimated separately for every tracked tag $k$, never only for the tag chosen by the cheap decision. Two overhead frames $\Delta_\text{f}=0.5$\,s apart give position estimates with localization noise $\sigma$ and a velocity estimate $\hat v_k$ with covariance approximately $2\sigma^2/\Delta_\text{f}^2\,I$. Under a constant-velocity model, the grasp error after delay $\Delta$ is approximately Gaussian with mean $\hat v_k\Delta$ and covariance $\Sigma_\Delta=\sigma^2(1+2\Delta^2/\Delta_\text{f}^2)I$, treating the noise in the two frames as independent of the noise at the grasp point (a stated approximation). Geometric validity is then
+\begin{equation}
+\hat\rho^\text{geo}_k(\Delta,M)=e^{-\hat hM}\,\mathbb{E}_{\Delta}\big[\Pr(\|e\|\le r)\big],\quad e\sim\mathcal{N}(\hat v_k\Delta,\Sigma_\Delta),
+\label{eq:validity}
+\end{equation}
+where the expectation is over the empirical latency distribution of the intervention on the deployment hardware, since latency is not known in advance, and $\hat h$ is the memory relocation rate estimated on calibration episodes. The probability inside is a non-central chi distribution evaluated numerically. The deterministic estimator $\mathbb{1}[\|\hat v_k\|\Delta\le r]$ of earlier work is kept as a baseline. Tracking validity enters separately through \eqref{eq:validity-split}, with $\hat\epsilon$ the identity-switch rate per hand-off measured on calibration episodes.
+
+\emph{Predicted detectability.} The probability $\hat\eta_k$ that tag $k$ will be detected in a frame taken $\tau_\text{rc}$ later is given by a logistic model fitted on calibration episodes from observable quantities: the tag's current detection score and visible area, its estimated speed, and its distance to the nearest occluding structure in the current frame.
+
+\emph{Assumptions of \eqref{eq:validity-split} and \eqref{eq:validity}.} The product form assumes that the three ways a correct pick can fail (identity lost at a hand-off, the remembered position no longer valid, the target outside the tolerance) occur independently; that the target moves with constant velocity over the delay; that localization noise is isotropic, Gaussian and independent across frames; that relocations in memory follow a Poisson process; and that latency is independent of the target's motion. These are simplifying assumptions, not claims. The pilot checks the calibration of $\hat\rho$ for each source separately and in combination (\Sx{9}, \Sx{10} and perturbed perception, with reliability diagrams and log loss). A more elaborate estimator is introduced only if the pre-specified fallback, isotonic recalibration of $\hat\rho$ on calibration episodes, still leaves it miscalibrated on validation episodes.
+
+\emph{Which object's validity.} An intervention can change the selected object: reasoning may move the choice from a stationary look-alike to a moving one. The cheap decision's choice is therefore never used to fix which object's motion matters. When \emph{acting}, validity is recomputed for the tag actually selected by the intervention, with its own track, speed estimate and delay; in the example, the moving object's validity is used, not the stationary one's. When \emph{planning}, the selected tag is not yet known, and validity is evaluated over a planning set $\mathcal{K}_a$: the candidate set $\mathcal{C}$; all tags if $\mathcal{C}$ is empty; and, for interventions that acquire a new view, one additional \emph{unobserved candidate} standing for a target that is not yet visible, whose speed is drawn from the calibration distribution of target speeds and whose memory age is zero. If there are no tags at all, only interventions that acquire a new view, and abstention, are considered.
+
+\subsection{Planning with the final-action policy}
+\label{sec:planning}
+Each intervention is evaluated under the same final-action policy that will execute it. Planning uses only information available before the intervention: in particular, the content of a future re-localization frame is replaced by its predicted detectability. For a candidate $k$ and intervention $a$, let $\rho^\text{now}_{a,k}=\hat\rho^\text{geo}_k(\Delta_a,M_a)$, $\rho^\text{rc}_{a,k}=(1-\hat\epsilon)\hat\rho^\text{geo}_k(\tau_\text{rc},0)$ and $\rho^\text{late}_{a,k}=\hat\rho^\text{geo}_k(\Delta_a+\tau_\text{rc},M_a)$, and let $\bar p_a=\hat q^\circ_a/\hat\pi^\circ_a$ be the expected probability that a raw pick produced by $a$ is correct. If $\hat\pi^\circ_a<\pi_\text{min}$ (we use $10^{-6}$), the intervention essentially never picks; we then set $\bar p_a=0$, which is harmless because $V_a$ enters \eqref{eq:planning} multiplied by $\hat\pi^\circ_a$. With $g_a(\rho)=(1+\lambda_w)\bar p_a\rho-\lambda_w$, the value of a pick of $k$ is the best final option of \cref{prop:final}:
+\begin{align*}
+V_{a,k}&=\max\big\{g_a(\rho^\text{now}_{a,k}),\ \hat\psi,\ R_{a,k}\big\},\\
+R_{a,k}&=\hat\eta_k\max\{g_a(\rho^\text{rc}_{a,k}),\hat\psi\}\\
+&\quad+(1-\hat\eta_k)\max\{g_a(\rho^\text{late}_{a,k}),\hat\psi\}\\
+&\quad-\lambda_t\tau_\text{rc}-\lambda_c c_\text{rc},
+\end{align*}
+where $R_{a,k}$ is the value of the re-localization branch.
+The time and compute of re-localization are charged inside its branch, and only there. Planning uses the worst case over the planning set, $V_a=\min_{k\in\mathcal{K}_a}V_{a,k}$, and
+\begin{equation}
+\hat U_a=\hat\pi^\circ_aV_a+\hat s^\circ_a-\lambda_t\hat T_a-\lambda_c\hat C_a,
+\label{eq:planning}
+\end{equation}
+where $\hat T_a$ and $\hat C_a$ are the time and compute of the intervention itself (its model calls and any new view), excluding re-localization. Equation \eqref{eq:planning} has the structure of \eqref{eq:expected} for the whole policy (a raw abstention ends the episode, correct with probability $\hat s^\circ_a$, and a raw pick is worth $V_a$, the best final option), but it is not an exact evaluation of the expected utility. It is a conservative plug-in rule with three approximations: the probability that a pick is correct is averaged over candidates ($\bar p_a$) rather than conditioned on which candidate is chosen; the maximum over final options is taken at these averages, which by Jensen's inequality is at most the expected maximum over individual outcomes; and the minimum over $\mathcal{K}_a$ is a worst-case rule, not an expectation over the selected candidate. The decomposition \eqref{eq:decomp} is exact; \eqref{eq:planning} is the approximation the allocator optimizes, and the predicted-versus-realized utility check on validation episodes measures its error. For the unobserved candidate, $\hat\eta$ is the calibration rate at which targets first revealed by a new view remain detectable. Because $V_{a,k}$ includes the refresh branch, an intervention whose evidence would be stale but can be refreshed is credited with the expected refreshed validity and charged its cost once, which is the policy it will actually follow. An ablation replaces the minimum over $\mathcal{K}_a$ with an average in which the candidate chosen by the cheap decision receives the calibration probability that intervention $a$ keeps that choice, and the remaining weight is spread evenly over the other members of $\mathcal{K}_a$.
+
+\subsection{Decision rule}
+\label{sec:decision-rule}
+The allocator evaluates $\hat U_a$ by \eqref{eq:planning} for all $a\in\mathcal{A}$, together with \emph{immediate abstention}, whose value is $\hat U_\text{abs}=\hat\psi(x)$ with no further time or compute. Immediate abstention is not dominated by $a=\varnothing$ (a direct answer), because acting on any model decision commits to its raw output, which may be a confident wrong pick. If immediate abstention has the largest value, the robot abstains; otherwise it executes $a^\star$. For the decision actually produced it then recomputes $\hat p$, $\hat\psi$, $\hat\eta$ and the validity of the selected tag, and takes the final action with the largest of $\hat U_\text{act}$, $\hat U_\text{rc}$ and $\hat U_\text{abs}$ (\cref{prop:final}). If it re-localizes, the new frame is then acquired and its \emph{actual} content is used: if the selected tag is detected, the robot acts on the new frame or abstains, whichever has the higher utility with the updated validity; if it is not detected, the robot acts from the decision's frame with the now longer delay or abstains, whichever is higher. No threshold is tuned. Further fallbacks: if the output is an abstention, the robot abstains; if the selected tag is absent from the latest frame before re-localization, the immediate branch uses the last frame in which it appears; if no candidate is detectable at all, the robot abstains. Every baseline uses the same final-action step, so access to re-localization and abstention is identical across policies.
+
+\textbf{Tie-break.} Predicted utilities of different interventions are often within estimation error of each other. Among interventions whose $\hat U_a$ lies within $\delta$ of the best, the allocator takes the one with the smallest expected time; $\delta$ is chosen on validation seeds from $\{0,0.01,0.02,0.05,0.1,0.2\}$, and immediate abstention is taken only if it is the best option outright.
+
+\subsection{Probe-based variant (ablation)}
+\label{sec:probebased}\label{sec:probefree}
+The probe-based variant first makes the cheapest decision and adds its answer, stated confidence and evidence flag to $x$ (\cref{sec:signals}); stage 1 and stage 2 are fitted on this larger feature vector, and the cheap decision itself is one of the options ($a=\varnothing$ then costs nothing further). Everything else, including validity, planning over $\mathcal{K}_a$, the final-action step and the tie-break, is shared with the primary allocator. It was the primary form in the original protocol. The pilot showed that the cheap answer is often confidently wrong exactly where a new view is needed (occlusion and ambiguous references), so that the probe-based allocator acted on it instead of looking; the probe-free form became primary before the final runs (\cref{sec:deviations}), and the probe-based form is reported as an ablation.
+
+\subsection{Cost accounting}
+Every cost is charged to the policy that incurs it, and all policies share the same perception front-end. Any policy that uses the final-action step needs tags, tracks and motion estimates, so the two overhead frames ($\Delta_\text{f}=0.5$\,s), detector and tracker time are charged to every such policy, baselines included. On top of this, the allocator is charged its initial cheap call and its own computation. Re-localization time and compute are charged exactly once, inside the re-localization branch of \cref{prop:final} and \eqref{eq:planning}. \Cref{tab:costs} lists what each policy pays. When choosing $a^\star$ the cost of the initial call is already spent and does not affect the comparison, but every reported decision time, token count and GPU-second includes it, so the allocator must show its advantage net of this overhead (H8). The probe-free form (\cref{sec:probefree}) pays no initial call; the probe-based form must show that its initial call pays for itself.
+
+\begin{table}[t]
+\centering
+\caption{Costs charged per episode. Front-end: two overhead frames, detector, tracker. Probe: the allocator's initial cheap call. Final: re-localization when taken ($\tau_\text{rc}$, $c_\text{rc}$). $^\dagger$plus a view and a call if the samples disagree.}
+\label{tab:costs}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Policy & Front-end & Probe & Intervention & Alloc. & Final \\
+\midrule
+Always think & \checkmark & & CoT call & & \checkmark \\
+Always sample & \checkmark & & $n$ samples & & \checkmark \\
+Always look & \checkmark & & view, call & & \checkmark \\
+Conf.\ escalation & \checkmark & \checkmark & if escalated & & \checkmark \\
+Disagree $\to$ look & \checkmark & & 3 samples$^\dagger$ & & \checkmark \\
+Allocator & \checkmark & \checkmark & $a^\star$ & \checkmark & \checkmark \\
+Probe-free alloc. & \checkmark & & $a^\star$ & \checkmark & \checkmark \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{algorithm}[t]
+\caption{Value-of-information allocation}
+\label{alg:voi}
+\small
+\begin{algorithmic}[1]
+\State capture two overhead frames; tags, tracks, candidate set $\mathcal{C}$
+\State form $x$ from perception; probe-based form only: $d_0\gets$ \textsc{Decide}(direct, greedy, current views) and add its signals to $x$
+\For{$a\in\mathcal{A}$ (only view-acquiring $a$ if there are no tags)}
+  \State $(\hat q^\circ_a,\hat s^\circ_a,\hat\pi^\circ_a)\gets$ outcome model$_a(x)$; planning set $\mathcal{K}_a$
+  \State $V_a\gets\min_{k\in\mathcal{K}_a}\max\{$act now, re-localize, abstain$\}$
+  \State $\hat U_a\gets\hat\pi^\circ_aV_a+\hat s^\circ_a-\lambda_t\hat T_a-\lambda_c\hat C_a$ \Comment{\eqref{eq:planning}}
+\EndFor
+\State $\hat U_\text{abs}\gets\hat\psi(x)$; \textbf{if} $\hat U_\text{abs}\ge\max_a\hat U_a$ \textbf{then return} \textsc{abstain}
+\State execute $a^\star=\argmax_a\hat U_a$ (views rendered at the current clock) $\to d$
+\If{$d=\textsc{abstain}$ or no candidate detectable} \Return \textsc{abstain} \EndIf
+\State recompute $\hat p,\hat\psi,\hat\eta$ and validity for the tag selected by $d$
+\State take the best of act now / re-localize / abstain (\cref{prop:final})
+\If{re-localized} use the new frame's actual content: act or abstain \EndIf
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Alternative allocators}
+To show which parts matter we also evaluate: (i) a lookup table of average utility per discrete signature (evidence flag, abstained, three confidence bins, stale, moving) that backs off along a fixed hierarchy (full signature; without the confidence bin; evidence flag, staleness and motion only; staleness and motion only; global) until every intervention has at least $m$ calibration episodes in the cell, with coverage and support reported; (ii) a depth-limited decision tree on the probe-based $x$; (iii) the outcome model without the evidence flag; (iv) the deterministic validity estimator; (v) the probe-based allocator, which first makes the cheap call (the primary form before the amendment); (vi) selection-weighted instead of worst-case planning over $\mathcal{K}_a$; (vii) planning without the re-localization branch, to show the effect of the alignment in \cref{sec:planning}. Two probe-free baselines with the same inputs and overhead as the primary allocator were added after an internal review and run after the main test runs: (viii) a depth-limited decision tree on the probe-free $x$, trained on realized utilities of probe-free calibration runs; and (ix) a perception rule: if the newest frame is older than $\tau_s$, abstain; if there are no tags, or not exactly one candidate whose detector score exceeds $\theta$ times the detector threshold, take a new view of kind $\ell$; otherwise answer directly. Its parameters ($\theta\in\{0.5,1,2\}$, $\tau_s\in\{30\,\text{s},\infty\}$, $\ell\in\{$look, look+sample, look+think$\}$) are selected on validation seeds per model, and both baselines use the same final-action step.
+
+\section{Experimental Protocol}
+\label{sec:protocol}
+
+\textbf{Models.} Two open VLM families served with vLLM~\cite{kwon2023vllm} in half precision on two NVIDIA T4 GPUs (tensor parallel): Qwen3-VL-8B-Instruct~\cite{bai2025qwen3vl} and InternVL3.5-8B~\cite{wang2025internvl35}. Gemma-3-12B-it~\cite{gemma2025gemma3}, registered as the third family, was numerically unstable in half precision on this hardware and was replaced before the pilot (\cref{sec:deviations}). The reasoning axis is a within-checkpoint manipulation for every family: the same model answers directly or reasons step by step first~\cite{wei2022cot}. Qwen3-VL's Thinking checkpoint is compared with its Instruct sibling at the same decoding as a configuration-level comparison, since the two differ in training and not only in reasoning effort. In \EnvB{} only the two Instruct-level models are run.
+
+\textbf{Fixed configurations.} Reasoning (direct, step-by-step) $\times$ decoding (greedy; one sample at $T{=}0.7$; five samples at $T{=}0.7$) $\times$ observation (overhead; overhead plus side view). Greedy $\to$ one sample changes only temperature; one $\to$ five samples changes only the number of candidates. Each configuration is scored with and without re-localization from the same decision. Stochastic configurations are repeated three times with independent seeds. The thinking checkpoint is run with one sample at $T{=}0.7$, three repeats, up to 4096 completion tokens.
+
+\textbf{Splits.} Seeds of each family are divided into three disjoint blocks: \emph{calibration} (fit calibrators, outcome models, validity parameters $\hat h,\hat\epsilon$ and latency distributions), \emph{validation} (choose the $\ell_2$ strength, tree depth and table support $m$; select the ``best fixed configuration'' baseline), and \emph{test} (all reported comparisons). The utility weights are never tuned. Per family, the final runs use seeds 0--39 for calibration, 40--49 for validation and 50--79 for test: 520, 130 and 390 episodes per model. The pilot used seeds 0--19; they reappear only in the calibration block, so no validation or test episode was seen during design. The factorial runs on the test block (the thinking checkpoint on seeds 50--64), and the swap-rate sweep of H6 on seeds 50--64 of seven families. In \EnvB{}, seeds 0--29 calibrate, 30--39 validate and 40--69 test (180, 60 and 180 episodes per model); the factorial runs on the test block, and there is no thinking checkpoint and no swap-rate sweep.
+
+\textbf{Pre-registered primary contrasts.} One contrast per hypothesis, fixed before the pilot: H1, difference-in-differences of the reasoning and candidate-count effects on $q$ between \Sx{2} and \Sx{3}; H2, look minus the larger of think and sample on $q$, pooled over \Sx{3}, \Sx{4}, \Sx{9}, \Sx{10}; H3, change in stated-confidence false-confidence rate with the reasoning instruction in \Sx{3}; H4, log-loss difference between validity estimators on held-out moving episodes; H5, observed minus independence-predicted joint error rate on \Sx{6} prints; H6, sign agreement between the observed re-localization effect and $\epsilon^\star-\epsilon$ (positive predicts benefit) across the swap-rate sweep; H7, allocation agreement between \Sx{5}-D and its static counterpart; H8, a single composite hypothesis that the allocator's expected utility on test seeds, at the default weights, exceeds both that of the best fixed configuration and that of budget-matched escalation (amended, A10: non-inferior to the best fixed configuration and superior to budget-matched escalation), tested as an intersection--union test: H8 is supported only if both one-sided paired tests reject at the level Holm assigns to H8, which keeps it as one contrast in the family without further correction. Holm correction is applied across the eight primary contrasts; all other comparisons are reported as exploratory.
+
+\textbf{Sample size.} Power is planned per endpoint at $\alpha'=\alpha/8$ per contrast, which is conservative for the Holm family, with 80\% power, using a pilot of 20 seeds per family. Because H8 requires both of its one-sided tests to reject, each is planned for power $\sqrt{0.8}\approx0.89$, so that both reject with probability at least 0.8 when their errors are not negatively correlated. Binary paired endpoints (H1, H2, H3 and the success components of H8) use the paired-proportion formula $n=[z_{\alpha'/2}\sqrt{p_d}+z_\beta\sqrt{p_d-\delta^2}]^2/\delta^2$ with the pilot's discordance $p_d$ and $\delta=0.10$. Continuous paired endpoints (the log-loss difference of H4 and the utility differences of H8) use $n=[(z_{\alpha'/2}+z_\beta)\sigma_d/\delta]^2$ with the pilot standard deviation $\sigma_d$ of per-episode differences and a pre-specified minimum effect $\delta=0.05$. H5 (excess joint error), H6 (sign agreement) and H7 (allocation agreement, tested as equivalence with margin $m_\text{eq}=0.10$) have no convenient closed form; their sample sizes come from simulation by resampling pilot episodes. The largest requirement within each environment sets the number of seeds. On the pilot, H2 required 429 paired episodes, H1 253, H4 130 and H8 (in its amended form) 189. The test block gives 120 episodes for H2 (identification averaged over models within an episode) and 390 per model for H8, so H2, H1 and H4 were underpowered for their planned minimum effects. H2 was nevertheless supported because the observed effect (0.16) exceeded the planned 0.10; H1 and H4 are reported with their intervals, and a non-rejection there is not evidence of no effect.
+
+\textbf{Baselines.} All policies run live and are evaluated in two arms: with the full final-action step (act, re-localize, abstain) and with re-localization disabled (act or abstain). Thresholds of the escalation baselines are chosen on validation seeds, and the budget of the budget-matched baseline is the allocator's mean decision time including all of its overhead. The policies are: fixed policies (cheap; always think; always sample; always look; all three); confidence escalation (more compute on the same evidence when calibrated confidence is low); budget-matched escalation (threshold chosen on validation seeds to equalize mean decision time with the allocator); disagreement-triggered observation (three samples; look if they disagree~\cite{oloo2026vaptamp}); a motion-triggered heuristic (fast answer whenever any tag moves); and the alternative allocators. The allocator's predicted utilities on validation seeds are compared with utilities realized in live runs on the same seeds.
+
+\textbf{Metrics and accounting.} The four outcome rates; identification ($q$, $s$); wrong actions by type; false confidence and expected calibration error~\cite{guo2017calibration} for stated confidence and for vote share, separately, before and after isotonic calibration; validity prediction (log loss, reliability); decision time; image and text prompt tokens; completion tokens; GPU-seconds and wall-clock latency on a named GPU; and observation time. Results are shown as success--wrong-action--time Pareto frontiers, and the allocator and the fixed configurations are re-run over a grid of time prices $\lambda_t\in\{0,0.01,0.03,0.05,0.1\}$ per second, with the best fixed configuration re-selected on validation seeds at each price.
+
+\textbf{Statistics.} The episode is the unit (for H8 and the price-of-time sweep, an episode and a model). Paired differences are averaged within episodes; primary tests are one-sided paired $t$-tests with 95\% normal intervals, and 95\% episode-level bootstrap intervals and sign-flip permutation tests (10{,}000 resamples each) are reported as a check. Because both models are run on the same scene seeds, pooled H8 and leave-one-scenario-out results are also given clustered by episode (differences averaged over the two models before testing); the conclusions do not change. The 0.10 margin of H8 equals the minimum effect registered for the binary endpoints, one in ten episodes turning from a correct pick into an abstention; relative to mean utilities near 0.5 it is generous, so we also report the intervals, whose lower ends exclude losses larger than 0.031 in both environments. As a robustness check, a mixed-effects logistic regression of each outcome on the inference axes includes model family as a fixed effect (two levels are too few to estimate a variance) and a random intercept for episode.
+
+\subsection{Deviations from the pre-registered protocol}
+\label{sec:deviations}
+All amendments were made on pilot data (seeds 0--19) before the final runs; no validation or test seed of the final runs was seen. \Cref{tab:amend} lists them with the pilot evidence behind each. Results for the hypotheses as registered are reported alongside the amended ones wherever they differ.
+
+\begin{table}[t]
+\centering
+\caption{Amendments to the registered protocol, all made on pilot data.}
+\label{tab:amend}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{@{}p{0.06\columnwidth}p{0.47\columnwidth}p{0.45\columnwidth}@{}}
+\toprule
+ & Change & Reason (pilot) \\
+\midrule
+A1 & InternVL3.5-8B replaces Gemma-3-12B & Gemma unstable in fp16 on T4 \\
+A2 & live calibration branches from one initial state & needed for look labels (\cref{sec:outcome-model}) \\
+A3 & latency $L=a+b\cdot\text{prompt}+c\cdot\text{completion}$ by non-negative least squares & ordinary least squares gave a negative prompt coefficient \\
+A4 & factorial with clean perception and raw execution; allocator with perturbed perception & separates identification from execution \\
+A5 & empirical-Bayes speed prior in \eqref{eq:validity} & flat prior far too pessimistic for long calls \\
+A6 & belt speeds varied per family & no signal in the swap sweep at one speed \\
+A7 & cost-aware tie-break $\delta$ (\cref{sec:decision-rule}) & allocator chased estimation noise \\
+A8 & positional tag association across memory gaps; $\hat\epsilon$ from continuous-tracking hand-offs only & identities leaked ground truth across the gap \\
+A9 & re-localizing a memory-frame tag keeps the decay $e^{-\hat hM}$ & planner assumed re-localization repairs stale memory \\
+A10 & probe-free allocator primary; H8 versus best fixed as non-inferiority, margin 0.10 & cheap answer confidently wrong where looking is needed; superiority needed $\approx$3200 episodes \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Other changes: the calibration block grew from 10 to 40 seeds per family; the thinking checkpoint's completion limit rose from 3072 to 4096 tokens (17\% of pilot answers were truncated); the factorial runs on the test block only; the temperature--count ablation and the episode oracle were dropped (sampling changed almost nothing in the pilot); the weight grid was reduced to the price of time; leave-one-scenario-out refits the estimators on the calibration block of the other families only, while $\delta$, the thresholds and the best fixed configuration stay as selected on the validation seeds of all families, and it was run after the main test runs.
+
+\textbf{\EnvB.} The protocol registered \EnvB{} only in outline (scanned objects, detector-based perception, held-out categories). Its design was fixed after the \EnvA{} final runs. Its hypotheses are the \EnvA{} contrasts with each family replaced by the \EnvB{} family with the same source of uncertainty (\cref{tab:envb-scen}); H5, H6 and H7 have no \EnvB{} counterpart. The detection post-processing (merging, the table filter) was set on the detector check set of four calibration seeds per family. A first complete Qwen run showed that the tracker lost objects on the conveyor during long decisions, which drove every policy to about $-0.5$ utility in B5; the tracker was given the constant-velocity prediction described in \cref{sec:envb} and all \EnvB{} runs were repeated with no other change to policies, thresholds or hyperparameters. That run reached test seeds; it is released as superseded and not reported. Because the change was made after test seeds had been seen, the \EnvB{} results are a post-amendment replication rather than an untouched confirmatory test.
+
+\section{Results}
+\label{sec:results}
+
+Default weights are $\lambda_w=1$, $\lambda_t=0.01$ per second and $\lambda_c=0$. Numbers are test-block means with 95\% episode-level intervals; every number is computed from the released result files.
+
+\subsection{C3: which axis helps where}
+\label{sec:res-c3}
+
+\begin{table}[t]
+\centering
+\caption{Factorial, test block, clean perception: success with one view (1) and with a second view (2), greedy decoding (thinking checkpoint: one sample, $T{=}0.7$). D: direct answer; R: reasoning instruction. $^\ast$Identification $q$ averaged over all families except \Sx{3}, \Sx{4} and \Sx{8}--\Sx{10}.}
+\label{tab:factorial}
+\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lcccccccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Qwen D} & \multicolumn{2}{c}{Qwen R} & \multicolumn{2}{c}{Intern D} & \multicolumn{2}{c}{Intern R} & \multicolumn{2}{c}{Thinking} \\
+ & 1 & 2 & 1 & 2 & 1 & 2 & 1 & 2 & 1 & 2 \\
+\midrule
+\Sx{3} occluded & .00 & .83 & .00 & .87 & .00 & .97 & .00 & .93 & .00 & .96 \\
+\Sx{8} ambig.+occl. & .13 & .90 & .13 & .80 & .37 & .93 & .23 & .93 & .16 & .80 \\
+\Sx{4} stale memory & .00 & .13 & .00 & .57 & .00 & .57 & .00 & .43 & .00 & .16 \\
+\Sx{10} stale + alike & .00 & .17 & .00 & .30 & .00 & .40 & .00 & .23 & .00 & .16 \\
+\midrule
+$q$, other fam.$^\ast$ & .78 & .85 & .80 & .83 & .73 & .84 & .74 & .79 & .80 & .82 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Occlusion needs a view, not thought.} With one view, no model and no configuration ever grasped an occluded target (\cref{tab:factorial}): success in \Sx{3} was exactly zero for both families, with and without the reasoning instruction, and for the thinking checkpoint. A second view raised it to 0.83--0.97. In \Sx{8}, where the reference object is hidden, one view gave 0.13--0.37 and two views 0.80--0.93. The pre-registered H2 contrast, identification $q$ pooled over \Sx{3}, \Sx{4}, \Sx{9} and \Sx{10} and over both families, was 0.63 for \emph{look}, 0.47 for \emph{sample} and 0.39 for \emph{think}; look exceeded the better of the two by 0.16 ($p=0.0009$, Holm-significant). Reasoning never exceeded the prior bound of \cref{prop:unobserved} in \Sx{3}, so there was no exploited cue to report.
+
+\textbf{Stale memory is only partly repaired by looking.} Acting on a 60\,s old memory never succeeded, but the two families failed differently: Qwen mostly abstained (90--93\% in \Sx{4}), InternVL mostly grasped the object now standing at the remembered place (97\% wrong actions in \Sx{4} with direct answers). A new view raised success only to 0.13--0.57, with 24--60\% wrong actions, because the remembered tag numbers attach to whatever now stands at the remembered spot (\cref{sec:testbeds}), so the fresh view and the memory disagree about which object carries which number. This is the one place where reasoning helped after looking: with the reasoning instruction, Qwen's success in \Sx{4} after a new view rose from 0.13 to 0.57.
+
+\textbf{Reasoning on the same pixels does not help, and often costs.} Outside occlusion and memory, one view already identified the target in 73--80\% of episodes and the second view added 2--11 points. The reasoning instruction did not raise $q$ in look-alike scenes: H1 predicted a larger effect in \Sx{2} than in \Sx{3}, but the effect was $-0.05$ in \Sx{2} and zero in \Sx{3} (difference-in-differences $-0.04$, $p=0.91$). For InternVL it lowered single-view $q$ in the occlusion and memory families (\Sx{3}, \Sx{4}, \Sx{8}--\Sx{10}) from 0.59 to 0.42, mostly by turning picks into abstentions. The thinking checkpoint matched the Instruct model with one view, took 30--55\,s per decision instead of 3\,s, and still failed to produce a parsable answer in 13\% of two-view episodes at 4096 tokens.
+
+\textbf{Sampling changes almost nothing.} Five samples at $T{=}0.7$ produced on average 1.16 (Qwen) and 1.37 (InternVL) distinct answers, and three independent single samples disagreed on the target in 4\% and 12\% of episodes. Averaged over scenario families, success with five-sample voting was within 0.03 of greedy decoding for every model, instruction and view; in single families it differed by up to 0.27 (InternVL, reasoning instruction, \Sx{6}).
+
+\textbf{Confidence does not separate right from wrong.} With direct answers, mean stated confidence was 0.97 on all answers and 0.97--0.99 on wrong picks; vote share on wrong answers was 0.82--0.90. The reasoning instruction raised the false-confidence rate under occlusion from 0.07 to 0.17 (H3, in the predicted direction, $p=0.13$, not significant). On \Sx{6} prints the two families did not err together more than independence predicts (H5, excess $-0.04$, $p=0.90$), although vote share on wrong answers stayed high (0.93).
+
+\subsection{C1: allocation}
+\label{sec:res-c1}
+
+\begin{table*}[t]
+\centering
+\caption{Test block (390 episodes per model), perturbed perception, full final-action step. $U$: utility at the default weights; G/W/A: success, wrong-action and abstention rates; $T$: decision time (s), all overhead charged. $^\dagger$Best fixed configuration selected on validation seeds for that model.}
+\label{tab:policies}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccccc|ccccc@{}}
+\toprule
+ & \multicolumn{5}{c|}{Qwen3-VL-8B} & \multicolumn{5}{c}{InternVL3.5-8B} \\
+Policy & $U$ & G & W & A & $T$ & $U$ & G & W & A & $T$ \\
+\midrule
+Allocator, probe-free (primary) & .521 & .69 & .12 & .20 & 5.4 & .506 & .74 & .15 & .14 & 7.8 \\
+Allocator, probe-based & .483 & .74 & .16 & .12 & 9.3 & .496 & .74 & .15 & .14 & 10.1 \\
+Learned lookup table & .494 & .73 & .15 & .13 & 9.3 & .489 & .73 & .13 & .17 & 10.6 \\
+Learned decision tree & .501 & .75 & .16 & .11 & 8.8 & .481 & .74 & .16 & .13 & 10.6 \\
+Probe-free decision tree & .468 & .69 & .15 & .17 & 7.6 & .510 & .76 & .16 & .11 & 9.0 \\
+Perception rule & .502 & .68 & .12 & .21 & 5.2 & .465 & .71 & .16 & .16 & 7.6 \\
+Always look + sample & .533$^\dagger$ & .71 & .11 & .19 & 6.2 & .520 & .77 & .17 & .09 & 8.0 \\
+Always look & .525 & .71 & .12 & .19 & 6.2 & .520$^\dagger$ & .75 & .15 & .13 & 8.0 \\
+Always look + think & .496 & .77 & .15 & .09 & 12.0 & .387 & .72 & .19 & .10 & 13.8 \\
+Always sample & .344 & .53 & .14 & .35 & 4.1 & .275 & .47 & .15 & .41 & 4.6 \\
+Cheap (no intervention) & .333 & .52 & .15 & .35 & 4.1 & .293 & .52 & .18 & .32 & 4.6 \\
+Always think & .181 & .48 & .21 & .33 & 9.9 & .141 & .47 & .22 & .34 & 10.3 \\
+Disagreement $\to$ look & .358 & .54 & .14 & .34 & 4.2 & .366 & .60 & .17 & .25 & 6.3 \\
+Confidence escalation & .230 & .51 & .17 & .35 & 10.3 & .287 & .53 & .19 & .31 & 5.9 \\
+Budget-matched escalation & .295 & .53 & .16 & .33 & 6.9 & .194 & .50 & .21 & .31 & 9.1 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\textbf{H8.} On Qwen's 390 test episodes (\cref{tab:policies}), the probe-free allocator was non-inferior to the best fixed configuration selected on validation seeds (always look and sample): difference $-0.012$, 95\% CI $[-0.031,0.006]$, well inside the 0.10 margin ($p<10^{-17}$), while deciding 0.8\,s faster. It beat budget-matched escalation by $0.226$ $[0.150,0.302]$ ($p=6\times10^{-9}$). On InternVL3.5's 390 test episodes the result was the same: the best fixed configuration selected on validation was always look, the difference was $-0.014$ $[-0.040,0.012]$, and the allocator decided 0.2\,s faster and beat budget-matched escalation by $0.312$ $[0.228,0.396]$. Pooled over both families (780 episode--model pairs, the unit registered for H8), the difference was $-0.013$ $[-0.029,0.003]$ (non-inferiority $p=3\times10^{-25}$) and the gain over budget-matched escalation $0.269$ $[0.212,0.326]$ ($p=7\times10^{-20}$). Clustered by episode (390 episodes), the intervals were $[-0.029, 0.003]$ and $[0.205, 0.333]$. Both parts of the amended intersection--union test reject, and H8 is Holm-significant. As registered, with superiority over the best fixed configuration, H8 is not supported (pooled $p=0.94$). Episode-bootstrap intervals and sign-flip permutation tests give the same conclusions (\cref{sec:protocol}).
+
+\textbf{What the allocator does.} It looked in every family where a view helps (\Sx{1}--\Sx{3}, \Sx{5}--\Sx{9}) and abstained immediately in the stale-memory families, where looking produced wrong grasps; there it scored $-0.01$ against $-0.06$ for the best fixed configuration. The probe-based form, which first asks the model, scored lower (0.483): its initial call made decisions 3.9\,s slower on average (9.3 against 5.4\,s), which cost grasps on moving targets (\Sx{9}: 0.51 against 0.77), and in the pilot it acted on confidently wrong single-view answers instead of looking. For InternVL3.5 the probe-free allocator chose \emph{look+sample} in most families and abstained immediately in 13 of 30 \Sx{4} and 22 of 30 \Sx{10} episodes; there its utility (0.05 and 0.11) stayed close to always looking (0.09 and 0.12). Its probe-based form was 2.3\,s slower (10.1 against 7.8\,s) and scored 0.496. The validation-selected tie-break was $\delta=0$ for both families.
+
+\begin{table}[t]
+\centering
+\caption{Price of time: probe-free allocator minus the best fixed configuration, re-selected on validation seeds at each price (Qwen: always look + sample at every price; InternVL: always look up to 0.05, cheap at 0.1), 390 test episodes per model, 95\% intervals in brackets.}
+\label{tab:lambda}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+$\lambda_t$ (per s) & 0 & 0.01 & 0.03 & 0.05 & 0.1 \\
+\midrule
+\multicolumn{6}{@{}l}{\emph{Qwen3-VL-8B}} \\
+Difference & $+.010$ & $-.012$ & $-.001$ & $+.013$ & $+.087$ \\
+95\% CI & $[-.03,.05]$ & $[-.03,.01]$ & $[-.02,.02]$ & $[-.01,.04]$ & $[.02,.15]$ \\
+\midrule
+\multicolumn{6}{@{}l}{\emph{InternVL3.5-8B}} \\
+Difference & $-.026$ & $-.014$ & $+.012$ & $+.065$ & $+.140$ \\
+95\% CI & $[-.07,.02]$ & $[-.04,.01]$ & $[-.03,.05]$ & $[.02,.11]$ & $[.06,.22]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figs/fig_lambda.pdf}
+  \caption{Utility against the price of time, test block. Solid: probe-free allocator; dashed: the best fixed configuration, re-selected on validation seeds at each price. The allocator ties when time is cheap and pulls ahead as time becomes expensive, in both environments and both model families.}
+  \label{fig:lambda}
+\end{figure*}
+
+\textbf{Price of time.} The fixed best configuration is to look, which is right in most families, so the allocator's gain comes from the episodes where looking is wasted or harmful, and from time. When decision time is cheap it ties with always looking; as time becomes expensive it pulls ahead in both families (\cref{tab:lambda,fig:lambda}). At 0.1 utility per second, where ten seconds of deliberation cost as much as the penalty for a wrong grasp, it beat the best fixed configuration by 0.087 $[0.019,0.154]$ for Qwen and 0.140 $[0.062,0.218]$ for InternVL; for InternVL, whose calls are slower, the gain was already significant at 0.05 per second ($0.065$ $[0.017,0.114]$).
+
+\subsection{C2: evidence validity}
+\label{sec:res-c2}
+\textbf{Re-localization.} The final-action step is worth more than any intervention choice: with re-localization disabled, the probe-free allocator scored 0.289 (Qwen) and 0.262 (InternVL) and the best fixed configuration 0.288 and 0.270, against 0.521, 0.506, 0.533 and 0.520 with it. Across the swap-rate sweep, the sign of the observed re-localization effect agreed with the sign of $\epsilon^\star-\hat\epsilon$ in all 50 cells with a non-zero effect, 25 per family (H6, $p=9\times10^{-16}$). In static scenes re-localization slightly lowered utility ($-0.012$ $[-0.022,-0.002]$ over 3000 episode--policy pairs), as \cref{prop:relocalize} predicts: with fresh evidence $\epsilon^\star=0$, so re-localization can only add tracking risk.
+
+\textbf{Probabilistic validity (H4) is not supported.} On held-out moving episodes of both families, the probabilistic estimator had higher log loss than the deterministic one: 0.288 against 0.193 averaged over all validity predictions, and by 0.089 $[0.023, 0.156]$ averaged first within each episode and then over episodes, the registered unit (the two averages weight episodes with many predictions differently; the registered contrast is deterministic minus probabilistic, $-0.089$). Almost all its predictions fell between 0.8 and 1.0, where the observed validity was 0.92; the estimator is too cautious to be sharp, and allocation with either estimator gave the same utility (difference $-0.000$ $[-0.016,0.015]$). We report the estimator as specified. As an additional analysis, after the final runs we applied the registered fallback, isotonic recalibration of $\hat\rho$ fitted on the validation block's moving episodes and evaluated on the test block. It lowered the probabilistic estimator's log loss from 0.340 to 0.222 (Qwen) and from 0.234 to 0.216 (InternVL), but did not make it better than the deterministic estimator (deterministic minus recalibrated $-0.027$ $[-0.076, 0.023]$, 179 episode--model pairs). In \EnvB{} the recalibrated estimator was better by 0.11 $[-0.02, 0.24]$ ($p=0.05$), not significant. What the allocator gains from validity is therefore the accounting for evidence age and motion, which both estimators share, not a sharper probability.
+
+\textbf{Motion of a distractor (H7).} The allocator chose the same intervention for \Sx{5}-D and its stopped-belt counterpart in 75\% of 60 matched episodes (Qwen 87\%, InternVL 63\%), short of the 90\% equivalence bound (H7 not supported, $p>0.99$). For InternVL the disagreements were between \emph{look}, \emph{look+sample} and \emph{look+think}, whose predicted utilities lie close together. The motion-triggered heuristic, expected to react to the distractor, did not react (agreement 1.0).
+
+\textbf{Memory.} In the pilot, the planner assumed that re-localization repairs a stale memory and, through positional association, grasped the object now at the remembered place; after amendment A9 the allocator abstains in \Sx{4} and \Sx{10} instead.
+
+\subsection{C4: generalization}
+\label{sec:res-c4}
+The characterization of \cref{sec:res-c3} holds for both families and the thinking checkpoint (\cref{tab:factorial}), and H2 is supported pooled over both families. The allocator result replicates in the second family (\cref{tab:policies,tab:lambda}): the same ranking of the main policies, non-inferiority to the best fixed configuration, a large margin over the escalation baselines, and a gain that grows with the price of time.
+
+\textbf{Mixed-effects check.} A logistic regression of factorial success on the inference axes, a physical-uncertainty indicator (\Sx{3}, \Sx{4}, \Sx{8}--\Sx{10}), its interactions with the view and the reasoning instruction, and model family as a fixed effect, with a random intercept per episode (21{,}840 calls, 390 episodes), gives the same picture. A second view raised the odds of success (odds ratio 2.7), far more so under physical uncertainty (interaction odds ratio 169); the reasoning instruction lowered them slightly (0.78) and did not interact with physical uncertainty (1.10); five-sample voting had no effect (1.06); and model family had none (0.96). A population-averaged GEE with episode clusters agrees in sign and significance (view $\times$ uncertainty $p=10^{-21}$, reasoning $p=0.03$, voting $p=0.19$, family $p=0.82$).
+
+\subsection{\EnvB: second environment}
+\label{sec:res-envb}
+
+\begin{table}[t]
+\centering
+\caption{\EnvB{} factorial, test block (30 episodes per family and model), greedy decoding: one view (1) and two views (2). D: direct answer; R: reasoning instruction. Upper block: success. Lower block: identification $q$ in the belt families, where success is bounded by raw execution (see text).}
+\label{tab:envb-factorial}
+\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Qwen D} & \multicolumn{2}{c}{Qwen R} & \multicolumn{2}{c}{Intern D} & \multicolumn{2}{c}{Intern R} \\
+ & 1 & 2 & 1 & 2 & 1 & 2 & 1 & 2 \\
+\midrule
+B1 clear & .77 & .73 & .77 & .77 & .73 & .80 & .80 & .83 \\
+B2 size alike & .77 & .87 & .80 & .90 & .63 & .77 & .77 & .77 \\
+B3 occluded & .00 & .50 & .00 & .50 & .00 & .70 & .00 & .63 \\
+B4 stale memory & .00 & .00 & .00 & .30 & .00 & .27 & .00 & .07 \\
+\midrule
+B5 belt alike, $q$ & .87 & .83 & .83 & .83 & .83 & .83 & .90 & .90 \\
+B9 belt hidden, $q$ & .10 & .43 & .23 & .57 & .30 & .93 & .10 & .77 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\EnvB{} results are a post-amendment replication (\cref{sec:deviations}). \textbf{Which axis helps where.} The characterization of \cref{sec:res-c3} carries over (\cref{tab:envb-factorial}). With one view no configuration of either model grasped an occluded target in B3; a second view gave 0.50--0.70. The registered H2 contrast, mapped to B3, B4 and B9 and pooled over both models, was 0.48 for \emph{look}, 0.23 for \emph{sample} and 0.16 for \emph{think}; look exceeded the better of the two by $0.25$ $[0.13, 0.37]$ ($p=4\times10^{-5}$). Acting on the stale memory of B4 never succeeded, and a second view helped only partly (0--0.30); as in \EnvA{}, Qwen succeeded after looking only with the reasoning instruction (0 to 0.30), while InternVL, answering directly, made a wrong grasp in 60--87\% of episodes. In B9 a second view raised identification from 0.10--0.30 to 0.43--0.93. In the belt families both views identified the target in B5 (0.83--0.90), but the factorial executes at the position seen in the decision frame, 3--18\,s earlier, so almost every pick missed (success at most 0.10); this is the cost that re-localization is meant to remove, and the allocation runs below include it. The reasoning instruction did not help with look-alikes (H1, difference-in-differences $+0.04$, $p=0.07$); five-sample voting was within 0.03 of greedy decoding for every model, instruction and view (1.23 and 1.52 distinct answers on average); and with direct answers stated confidence on wrong picks was 0.98 (Qwen) and 0.97 (InternVL), with vote share 0.92 and 0.84. H3 was not supported: under occlusion the reasoning instruction lowered the false-confidence rate (0.33 to 0.20).
+
+\begin{table}[t]
+\centering
+\caption{\EnvB{} test block (180 episodes per model), full final-action step. Columns as in \cref{tab:policies}. $^\dagger$Best fixed configuration selected on validation seeds.}
+\label{tab:envb-policies}
+\footnotesize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{@{}lcccc|cccc@{}}
+\toprule
+ & \multicolumn{4}{c|}{Qwen3-VL-8B} & \multicolumn{4}{c}{InternVL3.5-8B} \\
+Policy & $U$ & G & W & $T$ & $U$ & G & W & $T$ \\
+\midrule
+Allocator, probe-free & .446 & .55 & .05 & 5.4 & .477 & .64 & .10 & 6.2 \\
+Allocator, probe-based & .448 & .60 & .06 & 9.1 & .405 & .64 & .15 & 8.9 \\
+Learned decision tree & .447 & .59 & .06 & 9.2 & .456 & .66 & .09 & 10.5 \\
+Probe-free decision tree & .424 & .55 & .06 & 6.5 & .454 & .65 & .11 & 8.5 \\
+Perception rule & .368 & .53 & .08 & 8.8 & .376 & .58 & .13 & 7.4 \\
+Always look + sample & .444 & .56 & .06 & 6.1 & .392 & .64 & .17 & 8.0 \\
+Always look & .439 & .56 & .06 & 6.1 & .470$^\dagger$ & .67 & .12 & 8.0 \\
+Always look + think & .426$^\dagger$ & .63 & .08 & 11.8 & .318 & .64 & .18 & 14.4 \\
+Cheap (no intervention) & .248 & .41 & .12 & 4.1 & .138 & .35 & .17 & 4.5 \\
+Always think & .189 & .40 & .12 & 9.4 & .165 & .37 & .11 & 10.2 \\
+Motion heuristic & .438 & .59 & .06 & 9.6 & .256 & .57 & .19 & 11.6 \\
+Budget-matched escalation & .214 & .38 & .09 & 7.5 & .114 & .31 & .13 & 7.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Allocation.} The probe-free allocator was again non-inferior to the best fixed configuration selected on validation seeds (\cref{tab:envb-policies}): for Qwen, whose selected configuration was look and reason, by $+0.020$ $[-0.059, 0.100]$ (non-inferiority $p=0.002$) while deciding 6.5\,s faster; for InternVL, whose selected configuration was always look, by $+0.007$ $[-0.047, 0.061]$ ($p=7\times10^{-5}$) while deciding 1.8\,s faster. Pooled over 360 episode--model pairs the difference was $+0.014$ $[-0.034, 0.062]$ (non-inferiority $p=2\times10^{-6}$; superiority $p=0.29$, not supported), and the gain over budget-matched escalation was $0.298$ $[0.223, 0.373]$ ($p=4\times10^{-14}$); clustered by episode (180), $[-0.031, 0.059]$ ($p=8\times10^{-7}$) and $[0.208, 0.388]$ ($p=4\times10^{-10}$). The allocator looked in nearly every B3 episode and abstained in B4 (24 of 30 episodes for Qwen, all 30 for InternVL), where it scored $0.01$ and $-0.01$ against $-0.13$ and $-0.21$ for always looking. It lost in two places: Qwen's allocator answered at once in 16 of 30 B5 episodes and scored 0.65 against 0.82 for the cheap configuration with re-localization, and InternVL's sampled instead of looking in B5 and some B9 episodes (0.56 against 0.75 for always looking in B9). Target objects from held-out categories did not lower its utility (0.49 for both models, against 0.40 and 0.46 on calibration categories). Without re-localization it scored 0.105 (Qwen) and $-0.008$ (InternVL), against 0.446 and 0.477 with it.
+
+\textbf{Price of time.} As in \EnvA{}, the allocator pulled ahead as time became expensive (\cref{fig:lambda}). Against the best fixed configuration re-selected on validation seeds at each price, the difference for Qwen was $+0.006$, $+0.020$, $+0.028$ $[0.003, 0.053]$, $+0.055$ $[0.001, 0.109]$ and $+0.110$ $[0.025, 0.195]$ at $\lambda_t=0$, 0.01, 0.03, 0.05 and 0.1 per second; for InternVL it was $-0.022$, $+0.007$, $+0.031$, $+0.073$ $[-0.008, 0.155]$ and $+0.220$ $[0.116, 0.325]$. The selected fixed configuration moved for Qwen from look and reason to look and sample and, at 0.1, to sampling alone; for InternVL it was always look.
+
+\subsection{Simple probe-free baselines}
+\label{sec:res-simple}
+The probe-free allocator chooses mostly to look, and to abstain on stale memory, so a simple rule over the same perception features might do as well. With its parameters selected on validation seeds (baseline ix), the rule scored 0.502 (Qwen) and 0.465 (InternVL) in \EnvA{} and 0.368 and 0.376 in \EnvB{} (\cref{tab:policies,tab:envb-policies}). The allocator's advantage over it, clustered by episode, was $+0.030$ $[-0.004, 0.063]$ in \EnvA{} ($p=0.08$; $+0.019$ for Qwen, $+0.041$ $[0.001, 0.081]$ for InternVL) and $+0.090$ $[0.030, 0.149]$ in \EnvB{} ($p=0.003$). The rule lost where a candidate count is misleading. Under occlusion exactly one candidate is often visible, a look-alike or a partly hidden target, so the rule answered directly in 9 to 12 of 30 occluded episodes, while the allocator looked in all of them; occluded utility fell to 0.38 and 0.30 in \Sx{3} and to 0.08 and 0.36 in B3, against 0.61, 0.78, 0.31 and 0.45 for the allocator. For InternVL, validation selected a rule that never treats memory as stale, which grasped wrongly in B4 ($-0.18$ against $-0.01$). Where candidates are a reliable signal the rule was enough, and sometimes better: in \Sx{8} for Qwen it scored 0.77 against 0.60, and it matched the allocator on clear scenes and on the stopped-belt control.
+
+A decision tree learned on the same probe-free features (baseline viii) came closer: the allocator's advantage was $+0.025$ $[-0.011, 0.060]$ in \EnvA{} and $+0.023$ $[-0.015, 0.060]$ in \EnvB{}, not significant, with the tree better in some families (\Sx{5}-D, B5) and worse in others (\Sx{5}, \Sx{9}, B9 for Qwen). At the default weights, then, the allocator's structure is not what separates it from a learned policy with the same inputs; what it adds is that it is not trained on realized utilities, so it adapts to new weights analytically (\cref{fig:lambda}) where a learned policy must be retrained, and its decisions decompose into identification, validity and cost terms that can be inspected.
+
+\subsection{Wrong-action penalty and compute cost}
+\label{sec:res-weights}
+
+\begin{table}[t]
+\centering
+\caption{Utility weights, test block, $\lambda_t=0.01$. Probe-free allocator minus the best fixed configuration re-selected on validation seeds at each setting, both models pooled and clustered by episode (390 episodes in \EnvA{}, 180 in \EnvB{}); Abst.: the allocator's abstention rate (Qwen / InternVL).}
+\label{tab:weights}
+\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+$(\lambda_w,\lambda_c)$ & \EnvA{} difference & Abst. & \EnvB{} difference & Abst. \\
+\midrule
+$(0.5, 0)$ & $+.036$ $[.010, .062]$ & .07/.05 & $-.051$ $[-.095, -.008]$ & .32/.13 \\
+$(1, 0)$ & $-.013$ $[-.029, .003]$ & .20/.14 & $+.014$ $[-.031, .059]$ & .40/.26 \\
+$(1, 0.02)$ & $+.003$ $[-.015, .022]$ & .19/.16 & $+.026$ $[-.022, .074]$ & .40/.26 \\
+$(2, 0)$ & $+.010$ $[-.014, .034]$ & .19/.21 & $+.026$ $[-.046, .099]$ & .41/.30 \\
+$(5, 0)$ & $+.053$ $[-.018, .124]$ & .68/.73 & $+.040$ $[.013, .068]$ & .99/.91 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The default weights price a wrong action at one success. To see whether the allocator adapts when wrong actions are cheaper or dearer, or when computation costs something, we re-ran it and every fixed configuration at $\lambda_w\in\{0.5, 2, 5\}$ and at $\lambda_c=0.02$ per thousand tokens, re-selecting the best fixed configuration on validation seeds at each setting; the allocator's estimators, $\delta$ and thresholds stayed as selected at the default weights, since the weights enter only its planning (\cref{sec:training}). This analysis was added after an internal review and run after the main test runs. The best fixed configuration changed with the weights: for Qwen in \EnvA{} from look and reason ($\lambda_w=0.5$) to look and sample (1) to look (2 and 5), for InternVL in \EnvB{} from look (0.5, 1) to look and sample (2) to the cheap configuration with re-localization (5). The allocator adapted without retraining: its abstention rose from 5--32\% at $\lambda_w=0.5$ to 68--99\% at $\lambda_w=5$, and its wrong-action rate fell to 0--4\% (\cref{tab:weights}). It stayed non-inferior to the re-selected best fixed configuration at every setting in both environments (all $p\le0.015$ at the 0.10 margin). It was ahead at $\lambda_w=0.5$ in \EnvA{} ($+0.036$ $[0.010, 0.062]$) and at $\lambda_w=5$ in \EnvB{} ($+0.040$ $[0.013, 0.068]$), and behind at $\lambda_w=0.5$ in \EnvB{} ($-0.051$ $[-0.095, -0.008]$), where InternVL's allocator still abstained in 13\% of episodes and grasped wrongly more often than always looking (0.23 against 0.17); with $\lambda_w=5$ in \EnvB{}, abstaining was nearly optimal for every policy, and the allocator's utility was close to zero (0.003 and 0.041). A non-zero compute cost changed little, because the allocator rarely chose reasoning.
+
+\subsection{Leave-one-scenario-out}
+\label{sec:res-loso}
+
+\begin{table}[t]
+\centering
+\caption{Leave-one-scenario-out: utility of the probe-free allocator refit without the family (LOSO) against the same allocator fit on all families (All) and the best fixed configuration (Fixed), test block, full final-action step. Listed: every memory family, and every other family where LOSO and All differ by more than 0.09; in the remaining families they are within 0.07.}
+\label{tab:loso}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Model & Family & LOSO & All & Fixed \\
+\midrule
+Qwen & \Sx{4} stale memory & $-.154$ & $-.008$ & $-.058$ \\
+Qwen & \Sx{10} memory + look-alikes & $-.114$ & $-.009$ & $-.059$ \\
+Qwen & \Sx{8} & $.737$ & $.604$ & $.604$ \\
+InternVL & \Sx{10} memory + look-alikes & $-.082$ & $.105$ & $.122$ \\
+InternVL & \Sx{5}-D & $.519$ & $.408$ & $.519$ \\
+InternVL & \Sx{4} stale memory & $-.008$ & $.051$ & $.087$ \\
+Qwen & B4 stale memory & $-.293$ & $.008$ & $.044$ \\
+InternVL & B4 stale memory & $-.412$ & $-.008$ & $-.211$ \\
+InternVL & B5 belt alike & $.586$ & $.683$ & $.653$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+To ask whether the allocator transfers to a source of uncertainty it was not calibrated on, we refit every estimator without one family's calibration episodes and ran the probe-free allocator on that family's test episodes, for each family, model and environment (\Sx{5}-D and its stopped-belt control left out together). Outside the memory families the refit allocator matched the one calibrated on all families: $+0.012$ $[-0.014, 0.037]$ in \EnvA{} (330 episodes, clustered over models) and $-0.011$ $[-0.043, 0.022]$ in \EnvB{} (150), and it stayed non-inferior to the best fixed configuration ($-0.006$ and $-0.011$; $p=9\times10^{-11}$ and $4\times10^{-5}$ at the 0.10 margin). Stale memory did not transfer (\cref{tab:loso}). The rate at which remembered objects move is estimated only from memory episodes. In \EnvB{}, B4 is the only memory family, so without it the estimated rate is zero and the allocator treated a 60\,s old frame as current, losing 0.30 and 0.40. In \EnvA{} the other memory family still supplied the rate and the losses were smaller (0.06--0.19). Including the memory families, the refit allocator stayed non-inferior to the best fixed configuration in \EnvA{} ($-0.022$ $[-0.054, 0.010]$, $p=2\times10^{-6}$) and narrowly in \EnvB{} ($-0.054$ $[-0.101, -0.007]$, $p=0.03$), and lost to the allocator calibrated on all families in \EnvB{} ($-0.068$ $[-0.112, -0.023]$).
+
+
+\section{Discussion}
+\label{sec:discussion}
+\textbf{What a practitioner should take away.} When a VLM-driven robot is unsure because something is hidden, ambiguous in space or out of date, the useful extra effort is a new observation; longer reasoning on the same pixels, including a dedicated reasoning checkpoint, does not recover a hidden target and adds seconds to tens of seconds of delay. Sampling and voting are nearly free of effect because these models are close to deterministic, and the model's stated confidence is a poor trigger for extra effort. A policy that always looks is a strong default; an allocator that decides from the scene matches it at no extra cost in both model families, abstains where looking does harm, and wins when time is expensive, earlier for the slower model. Re-localizing just before acting is the single most valuable step, and its benefit is predictable. All of this held in a second environment with scanned objects and a real detector, and, refit without each family, the allocator transferred to every unseen source of uncertainty except stale memory, whose decay it can only learn from memory itself.
+
+\textbf{When the account and the allocator fail.} Stale memory breaks the simple picture: a new view does not cleanly replace an old one when identities are carried by position, and the allocator's best option there was to abstain. The probabilistic validity estimator, the part of C2 that was meant to make the allocator sharper in moving scenes, was not better calibrated than a threshold rule. The allocator's advantage over always looking is small at default weights; its value is that it does not need to know in advance which fixed configuration is best: in \EnvB{} the validation-selected best fixed configuration differed between the two models (look and reason for Qwen, look for InternVL) and between prices of time, and the allocator matched each. In \EnvB{} it also failed where a fixed policy did not: on belt look-alikes (B5) Qwen's allocator often answered at once and lost grasps that answering and re-localizing did not lose (0.65 against 0.82), and InternVL's sampled instead of looking in B5 and B9. With detector-based perception, utilities were lower and abstention higher (26--40\% for the allocator against 14--20\% in \EnvA{}), because the detector's 3\,cm localization error and missed objects leave more episodes in which no option looks safe.
+
+\textbf{Threats to validity.} The executor is scripted, so success is decided by a geometric rule rather than by contact physics; this makes \cref{prop:crossover} hold by construction in \EnvA{}, which is why we test prediction under noisy run-time information instead. The study isolates one decision and says nothing about grasp control or long-horizon plans. All results are in simulation, in two environments; \EnvB{} was designed after the \EnvA{} results, its tracker uses the stated belt speed, and in both environments \emph{look} has a single alternative viewpoint (fixed in \EnvA{}, randomized within a range in \EnvB{}) rather than a chosen one. Two model families of 8B parameters are a narrow sample of VLMs, and the thinking checkpoint was run on half the test seeds. Leave-one-scenario-out keeps $\delta$ and the fixed-configuration choice from validation seeds that include the held-out family, so it tests the estimators' transfer, not the selection's. \Cref{ass:validity} can fail if the reasoning process itself changes which frame localizes the target. The validity model assumes constant velocity, Poisson relocation and independent localization noise. The probe-based variants rely on the model's own evidence flag, whose reliability we measure but do not guarantee; the primary probe-free allocator uses perception-level features only, and its candidate set inherits the detector's errors. Absolute latencies are hardware-specific. Utility weights are a design choice; we sweep the price of time and, after review, the wrong-action penalty and one non-zero compute cost, but always with the allocator's estimators and thresholds fixed at the default weights. Observation latency is set by the simulator; changing it would change the physical evidence available and needs new runs.
+
+\section{Conclusion}
+For a VLM-driven robot, inference-time effort should be spent according to the kind of uncertainty it faces and to how long its evidence will stay true. In a controlled study with two model families and a reasoning checkpoint, a second view resolved occlusion in up to 97\% of episodes where no amount of reasoning resolved any, sampling barely changed answers, and stated confidence could not tell right from wrong. A value-of-information allocator that decides from the scene rather than from the model's self-report matched the best fixed configuration selected on validation seeds in both families and beat it when time was expensive, while re-localization before acting, predicted by a simple break-even condition, was worth more than any intervention choice. The same conclusions held in a second environment with scanned household objects, an open-vocabulary detector and object categories unseen during calibration. Refit without each scenario family, the allocator transferred to every unseen source of uncertainty except stale memory: how fast a remembered scene goes out of date has to be learned from memory episodes. That, and sharper validity estimates, remain open.
+
+\appendices
+\noindent This extended version adds every result table behind the main text, generated from the released result files by \texttt{scripts/make\_appendix.py}.
+
+\input{appendix_generated}
+\clearpage
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

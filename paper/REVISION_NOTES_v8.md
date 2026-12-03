@@ -97,3 +97,18 @@ These are changes in response to the internal review (issues 1–6, presentation
   Non-inferior at the 0.10 margin everywhere (p ≤ 0.015).
 - **Adaptation:** abstention went from 5–32% at λ_w 0.5 to 68–99% at λ_w 5, and wrong actions from 0–4% at λ_w 5. The best fixed configuration changes with the weights.
 - **Paper changes:** new Sec. "Wrong-action penalty and compute cost" with Table XI; the limitation sentence is updated; one clause added to the abstract.
+
+# Extended version (3 Dec 2026)
+- `paper/main_extended.tex` is generated from `main.tex` by `scripts/make_appendix.py`, together with `paper/appendix_generated.tex`. Edit main.tex, then rerun the script.
+- The appendix tables are computed directly from `results/`:
+  - every hypothesis test in both environments;
+  - the full factorial (success and q, every family, model, instruction and view; decoding effects);
+  - every policy in every family, per environment and model;
+  - the re-localization ablation;
+  - price of time and weight sweeps per model;
+  - LOSO per family;
+  - the perception-rule validation grid;
+  - validity log loss with the isotonic fallback;
+  - the ENV-B detector check;
+  - reproduction commands.
+- Build: `python scripts/make_appendix.py && cd paper && pdflatex main_extended && bibtex main_extended && pdflatex main_extended && pdflatex main_extended`. Result: 27 pages (`think_or_look_v8.4_extended.pdf`).
