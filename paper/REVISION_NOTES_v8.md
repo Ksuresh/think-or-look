@@ -81,3 +81,19 @@ These are changes in response to the internal review (issues 1–6, presentation
   - Table VI and Table IX: two new rows each.
   - New results subsection "Simple probe-free baselines".
   - One clause added to the abstract.
+
+# v8.4 (3 Dec 2026): wrong-action penalty and compute cost (review issue 6)
+- **Run:** code v8.5, `plan_extras.yaml` account W (friend's Kaggle session), all 4 jobs, 0 errors. Outputs in `policies_w.jsonl` and `selection_w.json`; `scripts/wsweep_table.py` → `analysis/wsweep.json`.
+- **Allocator minus re-selected best fixed** (pooled, clustered by episode):
+
+  | Setting | ENV-A | ENV-B |
+  |---|---|---|
+  | λ_w 0.5 | +0.036 [0.010, 0.062] | −0.051 [−0.095, −0.008] |
+  | λ_w 1 (main) | −0.013 | +0.014 |
+  | λ_w 1, λ_c 0.02 | +0.003 | +0.026 |
+  | λ_w 2 | +0.010 | +0.026 |
+  | λ_w 5 | +0.053 | +0.040 [0.013, 0.068] |
+
+  Non-inferior at the 0.10 margin everywhere (p ≤ 0.015).
+- **Adaptation:** abstention went from 5–32% at λ_w 0.5 to 68–99% at λ_w 5, and wrong actions from 0–4% at λ_w 5. The best fixed configuration changes with the weights.
+- **Paper changes:** new Sec. "Wrong-action penalty and compute cost" with Table XI; the limitation sentence is updated; one clause added to the abstract.
