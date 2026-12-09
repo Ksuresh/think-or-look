@@ -116,15 +116,25 @@ def test_all_conditions_mock(tmp_path, env):
     import sys as _sys
     r = subprocess.run([_sys.executable, str(ROOT / "scripts" / "e123_analysis.py"), "--A", c["out"], "--B", c["out"],
                         "--frozen-A", base["out"], "--frozen-B", base["out"], "--models", "mockA",
-                        "--gate", "none", "--out", str(tmp_path / "analysis")], capture_output=True, text=True)
+                        "--out", str(tmp_path / "analysis")], capture_output=True, text=True)   # real reference table
     assert r.returncode == 0, r.stderr[-2000:]
     res = json.loads((tmp_path / "analysis" / "e123_results.json").read_text())
     assert res["counts"] == {"F1_E2_primary": 2, "F2_E2_secondary": 12, "F3_E1_primary": 16,
-                             "F4_E1_secondary": 36, "F5_E3": 6}            # gate disabled: the full design
+                             "F4_E1_secondary": 36, "F5_E3": 6}            # v8.6.2: never reduced by graspability
     assert set(res["claims"]) and "pooled_supplementary" in res
     dec = res["e3_decomposition"]
     assert all(dec[f"A/{X}"]["same_evidence_final_variant"] == 1.0 for X in ("none", "det", "oracle")), dec
     assert res["e3a_populations"] and res["timing_decomposition"]["table"]
+    assert all("graspability_reference" in r for r in res["families"]["F3_E1_primary"].values())
+    assert all(r.get("p_holm") is not None for r in res["families"]["F3_E1_primary"].values())
+    po = res["policy_outcomes"]
+    assert po and {"task_success", "correct_abstain", "unneeded_abstain", "wrong_action", "graspable_at_action"} <= set(po[0])
+    dd = res["difference_decomposition"]
+    assert dd
+    for r in dd.values():
+        total = sum(r[c]["contribution"] for c in ("timing", "selection", "both", "neither"))
+        assert abs(total - r["mean_diff"]) < 1e-9
+        assert abs(sum(r[c]["share"] for c in ("timing", "selection", "both", "neither")) - 1) < 1e-9
 
 
 def _check_v861(rows, c):

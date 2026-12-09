@@ -65,3 +65,37 @@ def test_static_targets_reachable_at_start():
             ep = make_episode(fam, seed)
             if ep.target is not None:
                 assert in_workspace(ep, _target(ep), 0.0), (fam, seed)
+
+
+def test_unreachable_target_is_task_failure_not_time_penalty():
+    """v8.6.2 (reviewer): a target that left the workspace before the action is a task failure. A pick is a
+    wrong action (penalised); an abstention is safe but earns nothing; only a correct abstention on an abstain
+    episode earns credit, and it is a different outcome from task success."""
+    from types import SimpleNamespace
+    from tol.env import SimEnv
+    ep = None
+    for seed in range(110, 200):
+        e = make_episode("S5", seed, speed_scale=2.0)
+        o = _target(e)
+        ts = [t for t in np.arange(0, 120, 0.5) if not in_workspace(e, o, t)]
+        if ts:
+            ep, t = e, float(ts[0]) + 1.0
+            break
+    assert ep is not None
+    stub = SimpleNamespace(ctx=SimpleNamespace(lam_w=1.0, lam_t=0.01, lam_c=0.0), clock=t,
+                           ledger=dict(ktokens=0.0, calls=0), trace=[], validity_log=[], validity_eval=[],
+                           _graspable_exec=False, _log_validity=lambda: None)
+    u = lambda res: SimEnv._result(stub, res, True, "x")
+    pick = u(execute(ep, "pick", tuple(o.xy_at(t)), t))
+    assert pick.outcome == "out_of_reach" and not pick.success and pick.wrong
+    assert pick.utility == pytest.approx(-1.0 - 0.01 * (t + 0.5))
+    stale = u(execute(ep, "pick", tuple(o.xy_at(0.0)), t))
+    assert not stale.success and stale.wrong and stale.utility < 0
+    ab = u(execute(ep, "abstain", None, t))
+    assert ab.outcome == "unneeded_abstain" and not ab.success and ab.abstained and not ab.wrong
+    assert ab.utility == pytest.approx(-0.01 * (t + 0.5))                         # no credit, no penalty
+    ok = u(execute(ep, "pick", tuple(o.xy_at(0.5)), 0.5))
+    assert ok.success and not ok.abstained and ok.utility > 0.9                  # task success, for contrast
+    ab_ep = next(e for e in (make_episode("S6", s) for s in range(110, 140)) if e.correct_action == "abstain")
+    ca = u(execute(ab_ep, "abstain", None, t))
+    assert ca.success and ca.abstained and ca.outcome == "correct_abstain"      # distinct from task success

@@ -107,7 +107,7 @@ Definitions:
 - **Reachable:** the target's whole footprint is on the table, which is the scripted executor's workspace.
 - **Graspable:** reachable, and a pick at the target's true position at that time succeeds under the executor.
 
-**F3 eligibility gate.** An E1 primary comparison (allocator vs comparator, environment, shift) is confirmatory only if, for each model, both policies have ≥ 95% of moving targets graspable at their own median decision time. Otherwise it is reported with intervals only, outside the Holm family.
+**F3 eligibility gate (withdrawn in v8.6.2; see below).** An E1 primary comparison (allocator vs comparator, environment, shift) is confirmatory only if, for each model, both policies have ≥ 95% of moving targets graspable at their own median decision time. Otherwise it is reported with intervals only, outside the Holm family.
 - Under κ the comparator is the one re-selected on validation; the gate is applied by `scripts/e123_analysis.py` from `protocol/shift_validity.json`.
 - Target loss at longer decision times is the time cost the study measures, and it occurs at nominal speed too. It is therefore disclosed in full (p50/p90/p95/max per policy), not used to exclude conditions.
 
@@ -156,3 +156,35 @@ Pass criteria:
 - **C4:** all 26 hashes match;
 - **C5:** zero rows, cache entries or frames from seeds 80–109;
 - **O1–O3** as above.
+
+---
+
+# Amendment v8.6.2 (9 Dec 2026, reviewer decision; before the smoke test and before any run on seeds 80–109)
+
+This is a correction to the eligibility and reporting rule only. No allocator, estimator, prompt, utility weight, baseline or registered test was changed.
+
+1. **The F3 eligibility gate is withdrawn.** All 16 pre-specified E1 primary comparisons are confirmatory, with Holm over the complete F3 family. The policy-specific graspability at p50, p90, p95 and maximum decision time (`protocol/shift_validity.json`) is reported as descriptive results. The 95% value is shown as a descriptive reference beside each F3 result and never decides whether a comparison is confirmatory.
+2. **Per-policy outcomes.** For every policy, environment, condition and model, the following are reported side by side:
+   - utility;
+   - task success (pick completed);
+   - correct abstention (abstain episode);
+   - unneeded abstention (pick episode; safe, task not done);
+   - wrong action (including `out_of_reach` and `miss`);
+   - decision time;
+   - target graspability at action time (`policy_outcomes`).
+3. **Decomposition of utility differences.** For every F1/F2 (nominal) and F3 comparison, per model, each episode is classified by what differed between the two policies:
+   - **timing:** the target was graspable at action time for one policy and not the other, with the same interventions;
+   - **selection:** different interventions, same graspability;
+   - **both;**
+   - **neither.**
+
+   Each category's share of episodes and its contribution to the mean utility difference are reported; the contributions sum to the mean. Mean differences in decision time and in the graspable-at-action rate are reported alongside. These are associations, not causal effects (`difference_decomposition`).
+4. **ENV-B emphasis.** The ENV-B speed ×2 and κ = 2 comparisons against the best fixed configuration are reported with particular attention to the comparator's loss of graspability (`envb_best_fixed_focus`). This covers, per model:
+   - the graspable-at-action rate under the shift and at nominal speed;
+   - the `out_of_reach` rate;
+   - utility split by whether the target was still graspable when each policy acted.
+5. **Scoring verified (tested in `tests/test_v861.py`).**
+   - A target that left the workspace before a pick is a task failure with the wrong-action penalty: outcome `out_of_reach`, utility −λ_w − λ_t·t.
+   - A pick at a stale position after the target has moved is a task failure with the penalty (`miss`).
+   - Abstaining on a pick episode is a task failure without the penalty (`unneeded_abstain`, utility −λ_t·t).
+   - Only a correct abstention on an abstain episode earns credit, and it is reported separately from task success.

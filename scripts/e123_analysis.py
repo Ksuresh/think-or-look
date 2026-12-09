@@ -36,13 +36,14 @@ def _gate_table():
     return GATE["table"]
 
 
-def f3_eligible(env, cond, role, dirs):
-    """v8.6.1 shift-validity gate (protocol): an F3 comparison is confirmatory only if, for each model, the
-    primary allocator AND the comparator have >= 95% of moving targets graspable at their own median decision
-    time (scripts/check_shift_validity.py: v8.5 decision times on used seeds, geometry on seeds 110-169).
-    Returns (eligible, detail). With the gate disabled (--gate none) every comparison is eligible."""
+def graspability_reference(env, cond, role, dirs):
+    """v8.6.2 (reviewer): DESCRIPTIVE ONLY. For each model, the fraction of moving targets graspable at the
+    primary allocator's and the comparator's own median decision time (scripts/check_shift_validity.py: v8.5
+    decision times on used seeds, geometry on seeds 110-169), and whether each is below the 95% reference.
+    It never decides whether a comparison is confirmatory: all 16 F3 comparisons are tested and Holm-corrected.
+    Returns (all_at_or_above_reference, detail)."""
     if GATE["path"] is None:
-        return True, "gate disabled"
+        return None, "reference table not supplied"
     tab = _gate_table().get(f"{env}:{cond}", {}).get("per_model", {})
     detail = {}
     for m in MODELS:
@@ -160,10 +161,10 @@ def families(df, dirs):
             lat = cond.startswith("kappa")
             for role in (("best_fixed_lat", "tree_pf_lat") if lat else ("best_fixed", "tree_pf")):
                 d, pm = paired(df, env, cond, None, role, dirs)
-                ok, gate = f3_eligible(env, cond, role, dirs)
-                fam = "F3_E1_primary" if ok else "F3_ineligible_descriptive"
-                F.setdefault(fam, {})[f"{env}: {cond} vs {role}"] = dict(summ(d), per_model={k: summ(v) for k, v in pm.items()},
-                                                                         gate=gate)
+                ok, ref = graspability_reference(env, cond, role, dirs)
+                F["F3_E1_primary"][f"{env}: {cond} vs {role}"] = dict(
+                    summ(d), per_model={k: summ(v) for k, v in pm.items()},
+                    graspability_reference=dict(detail=ref, all_at_or_above_95=ok, role="descriptive only"))
             for role in (("tree_lat", "rule_lat") if lat else ("tree", "rule")):
                 d, _ = paired(df, env, cond, None, role, dirs)
                 F["F4_E1_secondary"][f"{env}: {cond} vs {role}"] = summ(d)
@@ -184,10 +185,6 @@ def families(df, dirs):
     alpha = {"F1_E2_primary": ALPHA, "F2_E2_secondary": ALPHA, "F3_E1_primary": ALPHA,
              "F4_E1_secondary": ALPHA, "F5_E3": None}
     for fam, tests in F.items():
-        if fam == "F3_ineligible_descriptive":           # intervals only, outside every Holm family
-            for r in tests.values():
-                r["reject"], r["note"] = None, "not eligible under the shift-validity gate: descriptive only"
-            continue
         if fam == "F1_E2_primary":                       # intersection-union: each at alpha, no adjustment
             for r in tests.values():
                 r["reject"] = r.get("p") is not None and r["p"] < ALPHA
@@ -366,6 +363,114 @@ def timing_decomposition(df, dirs):
     return dict(table=t.to_dict(orient="records"), comparisons=cmp)
 
 
+# ------------------------------------------------------------------ v8.6.2 reporting (reviewer, descriptive)
+def _outcome_cols(d):
+    d = d.copy()
+    d["task_success"] = d.success & ~d.abstained                            # completed the pick
+    d["correct_abstain"] = d.success & d.abstained                          # abstain episode, abstained
+    d["unneeded_abstain"] = d.abstained & ~d.success                        # safe abstention, task not done
+    d["wrong_action"] = d.wrong.astype(bool)                                 # incl. out_of_reach and miss
+    d["pick_episode"] = d.target_graspable_exec.notna() if "target_graspable_exec" in d else False
+    if "target_graspable_exec" in d:
+        d["graspable_at_action"] = d.target_graspable_exec.astype(float)
+    return d
+
+
+def policy_outcomes(df):
+    """Every policy, environment, condition and model: utility, task success, correct and unneeded abstention,
+    wrong action, decision time, and target graspability at action time (pick episodes). A target that left the
+    workspace before a pick is a task failure with the wrong-action penalty (outcome out_of_reach); abstaining
+    on a pick episode is a task failure without it (unneeded_abstain); neither counts as task success."""
+    d = _outcome_cols(df)
+    agg = dict(n=("utility", "size"), utility=("utility", "mean"), task_success=("task_success", "mean"),
+               correct_abstain=("correct_abstain", "mean"), unneeded_abstain=("unneeded_abstain", "mean"),
+               wrong_action=("wrong_action", "mean"), decision_time=("decision_time", "mean"))
+    t = d.groupby(["env", "condition", "model", "policy"]).agg(**agg).reset_index()
+    if "graspable_at_action" in d:
+        pk = d[d.pick_episode]
+        g = pk.groupby(["env", "condition", "model", "policy"]).agg(
+            pick_episodes=("graspable_at_action", "size"), graspable_at_action=("graspable_at_action", "mean"),
+            out_of_reach=("outcome", lambda x: float((x == "out_of_reach").mean())),
+            task_success_pick=("task_success", "mean")).reset_index()
+        t = t.merge(g, on=["env", "condition", "model", "policy"], how="left")
+    return t
+
+
+def _decompose(a, b):
+    """a, b: rows of the allocator and the comparator on the same episodes (index = key). Each episode is put in
+    one category by what differed: timing = target graspable at action for one policy but not the other, same
+    interventions; selection = different interventions, same graspability; both; neither. Reports each
+    category's share of episodes and its contribution to the mean utility difference (the contributions sum
+    to the mean). These are associations, not causal effects."""
+    j = a.join(b, lsuffix="_a", rsuffix="_b", how="inner")
+    if j.empty:
+        return None
+    du = j.utility_a - j.utility_b
+    ga, gb = j.target_graspable_exec_a, j.target_graspable_exec_b
+    timing = ga.notna() & gb.notna() & (ga.astype(object) != gb.astype(object))
+    select = j.evidence_a.apply(tuple) != j.evidence_b.apply(tuple)
+    cat = np.where(timing & ~select, "timing", np.where(select & ~timing, "selection",
+                   np.where(timing & select, "both", "neither")))
+    out = dict(n=len(j), mean_diff=float(du.mean()), mean_decision_time_diff=float((j.decision_time_a - j.decision_time_b).mean()))
+    for c in ("timing", "selection", "both", "neither"):
+        m = cat == c
+        out[c] = dict(share=float(m.mean()), contribution=float(du[m].sum() / len(j)),
+                      mean_diff_within=float(du[m].mean()) if m.any() else None)
+    out["graspable_at_action_diff"] = float((ga.astype(float) - gb.astype(float)).mean()) if ga.notna().any() else None
+    return out
+
+
+def difference_decomposition(df, dirs):
+    """For every F1/F2 (nominal) and F3 comparison, per model: is the utility difference associated with earlier
+    action (timing), different intervention selection, or both (_decompose)."""
+    out = {}
+    plan = [("nominal", r) for r in ("best_fixed", "rule", "tree_pf", "tree", "budget")]
+    for cond in SHIFTS:
+        lat = cond.startswith("kappa")
+        plan += [(cond, r) for r in (("best_fixed_lat", "tree_pf_lat") if lat else ("best_fixed", "tree_pf"))]
+    for env in ENVS:
+        for cond, role in plan:
+            for m in MODELS:
+                g = df[(df.env == env) & (df.condition == cond) & (df.model == m)]
+                if g.empty or "evidence" not in g:
+                    continue
+                cols = ["utility", "decision_time", "target_graspable_exec", "evidence"]
+                a = g[g.policy == PF].set_index("key")[cols]
+                b = g[g.policy == comparator(env, m, cond, role, dirs)].set_index("key")[cols]
+                r = _decompose(a, b)
+                if r:
+                    out[f"{env}: {cond} PF vs {role} [{m}]"] = r
+    return out
+
+
+def envb_focus(df, dirs):
+    """Reviewer point 6: ENV-B speed2 and kappa2 against the best fixed configuration. Per model: the
+    comparator's graspability loss at action time and how utility splits by whether the target was still
+    graspable when each policy acted, on the same moving-target episodes."""
+    out = {}
+    d = _outcome_cols(df)
+    for cond, role in (("speed2", "best_fixed"), ("kappa2", "best_fixed_lat")):
+        for m in MODELS:
+            g = d[(d.env == "B") & (d.condition == cond) & (d.model == m) & d.pick_episode]
+            if g.empty:
+                continue
+            res = {}
+            for lab, pol in (("allocator", PF), ("best_fixed", comparator("B", m, cond, role, dirs))):
+                x = g[g.policy == pol]
+                res[lab] = dict(policy=pol, n=len(x), graspable_at_action=float(x.graspable_at_action.mean()),
+                                task_success=float(x.task_success.mean()), utility=float(x.utility.mean()),
+                                decision_time=float(x.decision_time.mean()),
+                                out_of_reach=float((x.outcome == "out_of_reach").mean()),
+                                utility_if_graspable=float(x[x.graspable_at_action == 1].utility.mean()) if (x.graspable_at_action == 1).any() else None,
+                                utility_if_not=float(x[x.graspable_at_action == 0].utility.mean()) if (x.graspable_at_action == 0).any() else None)
+            nominal = d[(d.env == "B") & (d.condition == "nominal") & (d.model == m) & d.pick_episode
+                        & (d.policy == comparator("B", m, "nominal", "best_fixed", dirs))
+                        & d.scenario.isin(g.scenario.unique())]
+            res["best_fixed_nominal_graspable_at_action"] = float(nominal.graspable_at_action.mean()) if len(nominal) else None
+            out[f"B: {cond} vs {role} [{m}]"] = res
+    return out
+
+
 def describe(df, dirs):
     """Per condition, environment, model and policy: utility, success, wrong, abstention, time, choices."""
     g = df.groupby(["env", "condition", "model", "policy"])
@@ -397,9 +502,6 @@ def claims(F):
             roles = ("best_fixed_lat", "tree_pf_lat") if cond.startswith("kappa") else ("best_fixed", "tree_pf")
             keys = [f"{env}: {cond} vs {r}" for r in roles]
             label = " (information-matched baselines)" if cond.startswith("kappa") else ""
-            if not all(k in F["F3_E1_primary"] for k in keys):
-                c[f"{env}: advantage under {cond}{label}"] = "not tested (comparison not eligible under the gate)"
-                continue
             ok = all(F["F3_E1_primary"][k].get("reject") for k in keys)
             c[f"{env}: advantage under {cond}{label}"] = bool(ok)
         c[f"{env}: accounting for validity improves decisions"] = bool(F["F5_E3"][f"{env}: utility prob vs validity removed"].get("reject"))
@@ -419,7 +521,8 @@ def main():
     ap.add_argument("--frozen-A", default=str(FROZEN["A"]))
     ap.add_argument("--frozen-B", default=str(FROZEN["B"]))
     ap.add_argument("--models", nargs="+", default=MODELS)
-    ap.add_argument("--gate", default=str(GATE["path"]), help="shift-validity table, or 'none' to disable the gate")
+    ap.add_argument("--gate", default=str(GATE["path"]),
+                    help="shift-validity table for the DESCRIPTIVE graspability reference, or 'none'")
     a = ap.parse_args()
     GATE["path"] = None if a.gate == "none" else Path(a.gate)
     FROZEN.update(A=Path(a.frozen_A), B=Path(a.frozen_B))
@@ -439,7 +542,10 @@ def main():
     t, ch = describe(df, dirs)
     t.to_csv(out / "describe.csv", index=False)
     ch.rename("share").reset_index().to_csv(out / "choices.csv", index=False)
-    res = dict(families=F, f3_gate=dict(path=str(GATE["path"]), min_graspable_at_p50=GATE_MIN), pooled_supplementary=supp, estimator_metrics=estimator_metrics(df),
+    res = dict(families=F, graspability_reference=dict(path=str(GATE["path"]), reference=GATE_MIN, role="descriptive only"),
+               policy_outcomes=policy_outcomes(df).to_dict(orient="records"),
+               difference_decomposition=difference_decomposition(df, dirs),
+               envb_best_fixed_focus=envb_focus(df, dirs), pooled_supplementary=supp, estimator_metrics=estimator_metrics(df),
                e3a_populations=e3a_populations(df), e3_decomposition=e3_decomposition(df, dirs),
                timing_decomposition=timing_decomposition(df, dirs),
                completeness=completeness(df, None), counts={f: len(v) for f, v in F.items()}, **claims(F))
