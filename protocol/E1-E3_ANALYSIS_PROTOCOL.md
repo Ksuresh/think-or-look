@@ -87,3 +87,72 @@ Simulator truth is read only by the simulator and perception layer, test-only se
 - an attribute-read audit;
 - target-swap invariance of every non-oracle policy, with the model's answers replayed through a backend that receives no truth;
 - oracle and logger isolation.
+
+---
+
+# Amendment v8.6.1 (9 Dec 2026, before the smoke test and before any run on seeds 80–109)
+
+Made in response to the reviewer's clarification requests. No frozen allocator, estimator, prompt, utility weight, selection threshold, baseline or registered test was changed. Each item is infrastructure, logging or a pre-run rule, and each is tested.
+
+## 1. Shift validity (replaces the "fastest policy" criterion)
+The v8.6 criterion used one reference time, the fastest policy's maximum decision time, and checked only that the target was still on the table. That was insufficient. `scripts/check_shift_validity.py` now does the following for every compared policy:
+- **Policies covered:** the probe-free allocator, the probe-based allocator, both trees, budget-matched escalation, every fixed configuration and every perception-rule variant.
+- **Conditions covered:** every condition and environment.
+- **Measures:** whether the target is *present*, *reachable* and *graspable*.
+- **Decision times:** the policy's own p50, p90, p95 and maximum decision time, per model.
+- **Data used:** decision times come from the v8.5 nominal runs on already-used seeds (ENV-A 40–79, ENV-B 30–69), with model-call latency scaled by κ. Geometry comes from seeds 110–169. No test seed is read.
+
+Definitions:
+- **Present:** the target's centre is on the table.
+- **Reachable:** the target's whole footprint is on the table, which is the scripted executor's workspace.
+- **Graspable:** reachable, and a pick at the target's true position at that time succeeds under the executor.
+
+**F3 eligibility gate.** An E1 primary comparison (allocator vs comparator, environment, shift) is confirmatory only if, for each model, both policies have ≥ 95% of moving targets graspable at their own median decision time. Otherwise it is reported with intervals only, outside the Holm family.
+- Under κ the comparator is the one re-selected on validation; the gate is applied by `scripts/e123_analysis.py` from `protocol/shift_validity.json`.
+- Target loss at longer decision times is the time cost the study measures, and it occurs at nominal speed too. It is therefore disclosed in full (p50/p90/p95/max per policy), not used to exclude conditions.
+
+**Timing decomposition (descriptive).** Every episode logs whether the target was still graspable at the moment the policy acted (`target_graspable_exec`, written by a post-decision logger). For each comparison, the difference in this rate is reported beside the utility difference, so an advantage that comes from acting sooner is named as such.
+
+## 2. Executor workspace
+`tol.world.execute` now refuses a pick on an object outside the workspace (outcome `out_of_reach`). Before v8.6.1 a belt object that had slid off the table could still be grasped: 5 of 8,519 successes in the v8.5 ENV-A moving families, none in ENV-B. No static target starts outside the workspace (tested, seeds 0–119).
+
+## 3. E3-A calibration populations
+1. **act_now (conditional, registered F5 Brier test unchanged).** One question for every final step the primary allocator reached with a pick of a visible tag, logged whatever the final choice (act, abstain, re-localize). Episodes where the model abstained, or named no visible tag, contribute none. Calibration on this population is described as conditional on these assessments, and the eligible fraction is reported per family.
+2. **f0_horizon (unconditional, descriptive).** Every tag of the initial decision frame, at 2, 5 and 10 s. Every episode contributes, independent of the intervention later chosen.
+
+Strata, pre-specified for both populations and both environments:
+- **moving:** the questioned tag's estimated speed is above 2 mm/s, live frame;
+- **static live:** live frame, below that speed;
+- **memory:** memory frame.
+
+## 4. E3: separating validity estimation from the interventions it causes
+Model answers are a deterministic function of the request: the cache key and the sampling seed both depend on the episode, configuration, image content and repeat index. Any request two variants share therefore returns the same answer from the cache. A variant that chooses a different intervention sees different images and makes new calls; those are fresh calls, cached thereafter.
+
+New variants `pf_final_{none,det,oracle}` plan with probabilistic validity and use mode X only in the final-action step. They gather exactly the primary allocator's evidence (tested: identical intervention sequences, so every call is a cache hit). Per mode X, the following are reported with intervals only (no new tests):
+- **total** = U(prob) − U(X), the registered F5 comparisons for none and det;
+- **final-step effect** = U(prob) − U(final-only X), identical evidence;
+- **selection effect** = total − final-step;
+- **same evidence:** the fraction of episodes with identical evidence.
+
+## 5. Oracle smoke criteria (replaces "the oracle never beats truth")
+Oracle validity is now defined by the executor's own landing rule: the grasp lands on the tagged object (nearest object, within tolerance, inside the workspace). All three criteria must hold on every smoke run:
+- **O1 executor agreement:** for every executed pick whose grasp tag denotes the target, success holds if and only if oracle validity = 1. 100% agreement required.
+- **O2 mode plumbing:** for every final-step act-now question, the validity value the policy used equals its declared mode's value exactly: prob → probabilistic estimate; det → deterministic; none → 1; oracle → simulator truth.
+- **O3 no leakage:** no non-oracle policy's final step used the oracle mode. The six leakage tests pass at the smoke commit. Non-oracle policies give identical results whether or not the oracle variants run in the same session (tested).
+
+## 6. Smoke report
+`scripts/smoke_report.py` produces:
+- completion per stage, condition, environment and model;
+- parse-failure and infrastructure-failure rates;
+- measured seconds per episode and projected session hours;
+- the frozen-hash check;
+- test-seed isolation;
+- O1–O3;
+- the commits since `9a67004`.
+
+Pass criteria:
+- **C1:** every stage and condition complete;
+- **C2:** parse failures ≤ 5% of model calls per condition and model, and no infrastructure failure unresolved after one resume;
+- **C4:** all 26 hashes match;
+- **C5:** zero rows, cache entries or frames from seeds 80–109;
+- **O1–O3** as above.

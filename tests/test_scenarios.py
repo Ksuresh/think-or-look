@@ -274,7 +274,7 @@ def test_rc_does_not_undo_memory_staleness():
     (the positional hand-off of A8 means rc cannot restore a moved target's identity)."""
     import inspect
     from tol import allocator, env as envmod
-    src_a, src_e = inspect.getsource(allocator.plan), inspect.getsource(envmod.SimEnv.finish)
+    src_a, src_e = inspect.getsource(allocator.plan), inspect.getsource(envmod.SimEnv._finish)   # v8.6.1: finish wraps _finish
     # v8.6: the calls carry keyword arguments for the oracle mode, so match the positional arguments
     assert "env.rho(k, [T_RC], 0.0" not in src_a and "env.rho(k, [T_RC], M," in src_a
     assert "self.rho(k, [T_RC], 0.0" not in src_e and "self.rho(k, [T_RC], M," in src_e

@@ -41,6 +41,8 @@ class Ctx:
     lam_c: float = 0.0             # per 1k tokens
     final_mode: str = "full"       # full | no_rc | raw
     validity_mode: str = "prob"    # prob | det | none (every tag treated as valid) | oracle (simulator truth, E3 diagnostic)
+    final_validity_mode: str | None = None  # v8.6.1 E3 decomposition: validity mode of the final-action step only
+                                            # (None = same as validity_mode); planning keeps validity_mode
     declare_kappa: bool = False    # E1 latency: the allocator's latency samples are scaled by kappa (declared latency)
     latency_aware: bool = False    # E1 latency, fair baselines: learned trees subtract the extra expected latency cost
     grasp_r: float = 0.03          # validity tolerance r (ENV-B: larger objects, surface grasp points)
@@ -62,6 +64,7 @@ class Result:
     raw_identified: bool | None = None
     intervention: str | None = None
     validity_eval: list = field(default_factory=list)   # v8.6 E3-A: every final-step validity prediction + truth
+    target_graspable_exec: bool | None = None           # v8.6.1 post-decision log: target pickable when acting
 
 
 def _shelf_dist(ep, xy):
@@ -81,8 +84,10 @@ class SimEnv:
         self.stage1_override = stage1_override
         self.clock, self.trace, self.validity_log = 0.0, [], []
         self._vlog_pending, self.validity_eval = [], []
+        self._finishing, self._graspable_exec = False, None
         self.ledger = dict(frontend_s=DT_F, detector_s=0.0, probe_s=0.0, intervention_s=0.0, look_s=0.0,
-                           rc_s=0.0, allocator_s=0.0, ktokens=0.0, calls=0, wall_s=0.0, cache_hits=0)
+                           rc_s=0.0, allocator_s=0.0, ktokens=0.0, calls=0, wall_s=0.0, cache_hits=0,
+                           parse_fail=0)
         self.f_prev, self.f0 = initial_frames(ep, ctx.perception, ctx.cache_dir)
         self.frames = [self.f0]
         sig = ctx.est.sigma if ctx.est is not None else ctx.perception.cfg.sigma_loc
@@ -138,6 +143,7 @@ class SimEnv:
         kt = ((pt or 0) + (ct or 0)) / 1000.0
         self.ledger["ktokens"] += kt
         self.ledger["calls"] += 1
+        self.ledger["parse_fail"] += int(bool(out["decision"].get("parse_fail", False)))
         self.ledger["probe_s" if probe else "intervention_s"] += lat
         if raw.get("cache_hit"):
             self.ledger["cache_hits"] += 1
@@ -175,6 +181,8 @@ class SimEnv:
         """Predicted validity of tag k after `delays`. frame/kind/t_fresh only tell the oracle mode when the
         question is asked (kind: now | late | rc | fresh); the prob and det estimators ignore them."""
         mode = self.ctx.validity_mode
+        if self._finishing and self.ctx.final_validity_mode:      # v8.6.1 E3 decomposition
+            mode = self.ctx.final_validity_mode
         if mode == "none":
             return 1.0
         if mode == "oracle":
@@ -209,6 +217,14 @@ class SimEnv:
 
     # ---------------------------------------------------------- final-action step (Prop. 5)
     def finish(self, d, intervention: str) -> Result:
+        """Final-action step. With ctx.final_validity_mode set, this step (only) uses that validity mode."""
+        self._finishing = True
+        try:
+            return self._finish(d, intervention)
+        finally:
+            self._finishing = False
+
+    def _finish(self, d, intervention: str) -> Result:
         mode = self.ctx.final_mode
         lw, lt = self.ctx.lam_w, self.ctx.lam_t
         raw_id = d["identified"] if d is not None else None
@@ -252,7 +268,8 @@ class SimEnv:
                                eps_star=round(eps_star, 4), u={k2: round(v, 3) for k2, v in opts.items()}))
         # E3-A: queue this decision's act-now validity question; its truth is computed only in _result,
         # after the episode's last decision (tests/test_leakage.py)
-        self._vlog_pending.append(dict(k=k, frame=fr, dnow=dnow, M=M, choice=choice, raw_identified=raw_id))
+        self._vlog_pending.append(dict(k=k, frame=fr, dnow=dnow, M=M, choice=choice, raw_identified=raw_id,
+                                       pred_used=r_now, mode_used=(self.ctx.final_validity_mode or self.ctx.validity_mode)))
         if choice == "abstain":
             return self._result(execute(self.ep, "abstain", None, self.clock), raw_id, intervention)
         grasp_frame, pred = fr, r_now
@@ -280,14 +297,35 @@ class SimEnv:
         """v8.5 validity log of executed correct picks (H4); logging only, after the episode's last decision."""
         det = rho_geo_deterministic(self.motion[k]["v"] if k in self.motion else (0, 0),
                                     [max(self.clock - max(grasp_frame.t, 0.0), 0.0)], M if grasp_frame is fr else 0.0)
+        from .oracle import tag_validity          # _log_executed: post-decision logger (tests/test_leakage.py)
+        truth = tag_validity(self.ep, grasp_frame, k, [max(self.clock - max(grasp_frame.t, 0.0), 0.0)])
         self.validity_log.append(dict(pred_prob=pred, pred_det=det, valid=bool(res["success"]),
-                                      moving=self.ep.target_speed > 0, scenario=self.ep.scenario))
+                                      moving=self.ep.target_speed > 0, scenario=self.ep.scenario,
+                                      oracle_truth=float(truth), outcome=res["outcome"],
+                                      grasp_tag_is_target=grasp_frame.tag_truth.get(k) == self.ep.target))
 
     def _log_validity(self):
         """E3-A (post-decision only): for each final-step validity question, the probabilistic and
         deterministic predictions and the simulator truth. Runs when the episode's result is formed, after
         every decision; writes only validity_eval, which no policy reads."""
-        from .oracle import tag_validity
+        from .oracle import F0_HORIZONS, tag_validity, target_graspable
+        # (a) intervention-independent population: every tag of the initial decision frame f0, at fixed
+        #     horizons after f0. Every episode contributes, whatever the policy then does.
+        f0 = self.f0
+        M0 = 60.0 if f0.memory else 0.0
+        for k in sorted(f0.tags):
+            for hz in F0_HORIZONS:
+                self.validity_eval.append(dict(
+                    question="f0_horizon", horizon=hz, tag=k,
+                    pred_prob=float(self._rho_model(k, [hz], M0, "prob")),
+                    pred_det=float(self._rho_model(k, [hz], M0, "det")),
+                    truth=float(tag_validity(self.ep, f0, k, [hz])), memory=bool(f0.memory),
+                    moving=bool(self.ep.target_speed > 0),
+                    tag_moving=bool(k in self.motion and max(map(abs, self.motion[k]["v"])) > MOVING_THRESHOLD),
+                    scenario=self.ep.scenario, validity_mode=self.ctx.validity_mode))
+        # (b) E1 timing decomposition: could the target still be picked when this policy acted?
+        self._graspable_exec = target_graspable(self.ep, self.clock)
+        # (c) conditional population: the act-now question of each final step the policy reached
         for q in self._vlog_pending:
             k, fr, dnow, M = q["k"], q["frame"], q["dnow"], q["M"]
             self.validity_eval.append(dict(
@@ -295,7 +333,9 @@ class SimEnv:
                 pred_det=float(self._rho_model(k, [dnow], M, "det")),
                 truth=float(tag_validity(self.ep, fr, k, [dnow])), memory=bool(fr.memory),
                 moving=bool(self.ep.target_speed > 0), scenario=self.ep.scenario, choice=q["choice"],
-                raw_identified=q["raw_identified"], validity_mode=self.ctx.validity_mode))
+                tag_moving=bool(k in self.motion and max(map(abs, self.motion[k]["v"])) > MOVING_THRESHOLD),
+                raw_identified=q["raw_identified"], validity_mode=self.ctx.validity_mode,
+                pred_used=float(q["pred_used"]), mode_used=q["mode_used"]))
         self._vlog_pending = []
 
     def _result(self, res, raw_id, intervention) -> Result:
@@ -307,4 +347,4 @@ class SimEnv:
         u = float(G) + float(Ap) - lw * float(res["wrong_action"]) - lt * total_t - lc * self.ledger["ktokens"]
         return Result(res["success"], res["wrong_action"], res["abstained"], res["outcome"], total_t,
                       self.ledger["ktokens"], self.ledger["calls"], u, dict(self.ledger), self.trace,
-                      self.validity_log, raw_id, intervention, list(self.validity_eval))
+                      self.validity_log, raw_id, intervention, list(self.validity_eval), self._graspable_exec)

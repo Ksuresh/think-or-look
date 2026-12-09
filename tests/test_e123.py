@@ -78,20 +78,78 @@ def test_all_conditions_mock(tmp_path, env):
             assert all(r["key"] == r["base_key"] for r in rows)
         ev = [v for r in rows for v in r["validity_eval"]]
         assert all({"pred_prob", "pred_det", "truth"} <= set(v) for v in ev)
+        _check_v861(rows, c)
         # resumable: a second run adds nothing
         P.main([str(p), "--stage", "confirm", "--model", "mockA"])
         assert len(open(Path(c["out"]) / "mockA" / f"confirm_{cond}.jsonl").readlines()) == len(rows)
+    # v8.6.1: non-oracle policies are unaffected by running the oracle variants in the same session
+    p, c = _cond_cfg(tmp_path, env, "nominal", base, manifest)
+    c2 = dict(c, out=str(tmp_path / f"e123_{env}_no_e3"), condition=dict(c["condition"], e3=False))
+    p2 = tmp_path / f"{env}_nominal_no_e3.yaml"
+    p2.write_text(yaml.safe_dump(c2))
+    P.main([str(p2), "--stage", "confirm", "--model", "mockA"])
+    with_e3 = {(r["key"], r["policy"]): r for r in map(json.loads, open(Path(c["out"]) / "mockA" / "confirm_nominal.jsonl"))}
+    alone = [json.loads(l) for l in open(Path(c2["out"]) / "mockA" / "confirm_nominal.jsonl")]
+    assert alone and not any(r["policy"].startswith("pf_") for r in alone)
+    for r in alone:
+        w = with_e3[(r["key"], r["policy"])]
+        for f in ("utility", "outcome", "decision_time", "evidence", "final_choice", "intervention"):
+            assert r[f] == w[f], (r["key"], r["policy"], f)
+    # the smoke report runs on these outputs and passes (both environments = this one twice)
+    cfgd = tmp_path / "smoke_cfgs"
+    cfgd.mkdir()
+    for cond in CONDS:
+        txt = (tmp_path / f"{env}_{cond}.yaml").read_text()
+        for e in ("A", "B"):
+            (cfgd / f"smoke_{e}_{cond}.yaml").write_text(txt)
+    import sys as _s
+    _s.path.insert(0, str(ROOT / "scripts"))
+    import smoke_report
+    rep = smoke_report.main(["--A", c["out"], "--B", c["out"], "--out", str(tmp_path / "smoke"), "--configs", str(cfgd),
+                             "--frozen-A", base["out"], "--frozen-B", base["out"], "--manifest", str(manifest),
+                             "--models", "mockA"])
+    v = rep["verdicts"]
+    assert v["C1_complete"] and v["C4_manifest"] and v["C5_isolation"] and v["O1_O3_oracle"], v
+    assert rep["oracle"]["O2_questions"] > 0
     # the pre-registered analysis script runs end to end on these outputs (both environments = this one twice)
     import subprocess
     import sys as _sys
     r = subprocess.run([_sys.executable, str(ROOT / "scripts" / "e123_analysis.py"), "--A", c["out"], "--B", c["out"],
                         "--frozen-A", base["out"], "--frozen-B", base["out"], "--models", "mockA",
-                        "--out", str(tmp_path / "analysis")], capture_output=True, text=True)
+                        "--gate", "none", "--out", str(tmp_path / "analysis")], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr[-2000:]
     res = json.loads((tmp_path / "analysis" / "e123_results.json").read_text())
     assert res["counts"] == {"F1_E2_primary": 2, "F2_E2_secondary": 12, "F3_E1_primary": 16,
-                             "F4_E1_secondary": 36, "F5_E3": 6}
+                             "F4_E1_secondary": 36, "F5_E3": 6}            # gate disabled: the full design
     assert set(res["claims"]) and "pooled_supplementary" in res
+    dec = res["e3_decomposition"]
+    assert all(dec[f"A/{X}"]["same_evidence_final_variant"] == 1.0 for X in ("none", "det", "oracle")), dec
+    assert res["e3a_populations"] and res["timing_decomposition"]["table"]
+
+
+def _check_v861(rows, c):
+    """Per-row v8.6.1 guarantees on the mock run of one condition."""
+    by = {}
+    for r in rows:
+        by.setdefault(r["key"], {})[r["policy"]] = r
+        assert "target_graspable_exec" in r and "ledger" in r and "evidence" in r
+        f0 = [v for v in r["validity_eval"] if v["question"] == "f0_horizon"]
+        assert f0, (r["key"], r["policy"])                      # every episode contributes (unconditional)
+        for v in r["validity_eval"]:
+            if v["question"] != "act_now":
+                continue
+            exp = {"prob": v["pred_prob"], "det": v["pred_det"], "none": 1.0, "oracle": v["truth"]}[v["mode_used"]]
+            assert abs(v["pred_used"] - exp) < 1e-9, (r["policy"], v)          # O2 plumbing
+            if r["policy"] not in ("pf_validity_oracle", "pf_final_oracle"):
+                assert v["mode_used"] != "oracle"                              # O3
+        for v in r.get("validity_log") or []:
+            if v.get("grasp_tag_is_target"):
+                assert bool(v["valid"]) == (v["oracle_truth"] == 1.0), v       # O1
+    if c["condition"]["e3"]:
+        for k, pols in by.items():
+            for X in ("none", "det", "oracle"):
+                # the final-step-only variants gather exactly the primary allocator's evidence
+                assert pols[f"pf_final_{X}"]["evidence"] == pols["allocator_probe_free"]["evidence"], (k, X)
 
 
 def test_confirm_refuses_changed_artifact(tmp_path):

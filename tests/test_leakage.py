@@ -44,11 +44,17 @@ def test_oracle_imported_only_in_oracle_branches_and_logger():
                 context = "\n".join(lines[max(0, i - 4):i + 1])
                 hits.append((p.name, i + 1))
                 assert p.name in ("env.py", "allocator.py"), f"{p.name}:{i + 1} imports tol.oracle"
-                assert '== "oracle"' in context or "_log_validity" in context, f"{p.name}:{i + 1}: {context}"
+                assert ('== "oracle"' in context or "_log_validity" in context or "_log_executed" in context), \
+                    f"{p.name}:{i + 1}: {context}"
     assert hits, "expected the oracle branches and the logger to import tol.oracle"
 
 
 # ------------------------------------------------------------------ helpers
+def _uses_oracle(c):
+    """Oracle variants: the oracle validity mode in planning and/or (v8.6.1) in the final step only."""
+    return c.validity_mode == "oracle" or getattr(c, "final_validity_mode", None) == "oracle"
+
+
 class Recorder:
     """Wraps a mock backend (which sees truth, as a stand-in for a real model's eyes) and records answers."""
 
@@ -199,7 +205,7 @@ def test_information_boundary(frozen, monkeypatch, env, cond):
     audit.install(monkeypatch)
     checked = 0
     for name, (fn, c) in pols.items():
-        oracle_mode = c.validity_mode == "oracle"
+        oracle_mode = _uses_oracle(c)
         for ep in eps:
             audit.reads, audit.active = [], True               # 2. attribute audit
             base = _signature(fn(SimEnv(ep, c)))
@@ -218,7 +224,7 @@ def test_information_boundary(frozen, monkeypatch, env, cond):
     monkeypatch.setattr(oracle_mod, "oracle_rho", raise_oracle)          # 4. oracle and logger isolation
     monkeypatch.setattr(oracle_mod, "tag_validity", lambda *a, **k: rng.random())
     for name, (fn, c) in pols.items():
-        if c.validity_mode == "oracle":
+        if _uses_oracle(c):
             continue
         for ep in eps:
             audit.active = False
@@ -227,7 +233,7 @@ def test_information_boundary(frozen, monkeypatch, env, cond):
     monkeypatch.undo()
     pols_clean = P.confirm_policies(cfg, "mockA", rctx)
     sig_clean = {(n, e.key): _signature(f(SimEnv(e, c))) for n, (f, c) in pols_clean.items()
-                 if c.validity_mode != "oracle" for e in eps}
+                 if not _uses_oracle(c) for e in eps}
     monkeypatch.setattr(oracle_mod, "oracle_rho", raise_oracle)
     monkeypatch.setattr(oracle_mod, "tag_validity", lambda *a, **k: rng.random())
     for (n, k), s in sig_clean.items():

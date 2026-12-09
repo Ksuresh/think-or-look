@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .world import grasp_tolerance
+from .world import grasp_tolerance, hit_radius, in_workspace
 
 
 def _obj(ep, oid):
@@ -27,8 +27,22 @@ def _obj(ep, oid):
     return None
 
 
+def lands_on(ep, o, xy, t) -> bool:
+    """v8.6.1: a grasp at xy at time t lands on object o, scored by the executor's own rules (tol.world.execute):
+    o is the nearest object within hit radius, the grasp is within o's grasp tolerance, and o is inside the
+    workspace. The object's identity (target or not) does not enter: validity is about the evidence."""
+    xy = np.asarray(xy, float)
+    hits = [(float(np.linalg.norm(q.xy_at(t) - xy)), q) for q in ep.spec.objects]
+    hits = [h for h in hits if h[0] < hit_radius(h[1])]
+    if not hits:
+        return False
+    dist, near = min(hits, key=lambda h: h[0])
+    return near is o and dist <= grasp_tolerance(o) and in_workspace(ep, o, t)
+
+
 def tag_validity(ep, frame, k, delays) -> float:
-    """Fraction of the grasp times max(frame.t, 0) + d, d in delays, at which tag k of frame is still valid."""
+    """Fraction of the grasp times max(frame.t, 0) + d, d in delays, at which tag k of frame is still valid:
+    a grasp at the position the tag reports lands on the object the tag denotes (lands_on)."""
     if frame is None or k not in frame.tags:
         return 0.0
     o = _obj(ep, frame.tag_truth.get(k))
@@ -36,8 +50,7 @@ def tag_validity(ep, frame, k, delays) -> float:
         return 0.0
     anchor = np.asarray(frame.tags[k], float)
     t0 = max(float(frame.t), 0.0)
-    tol = grasp_tolerance(o)
-    return float(np.mean([np.linalg.norm(o.xy_at(t0 + float(d)) - anchor) <= tol for d in np.atleast_1d(delays)]))
+    return float(np.mean([lands_on(ep, o, anchor, t0 + float(d)) for d in np.atleast_1d(delays)]))
 
 
 def fresh_validity(ep, oid, t_frame, delays) -> float:
@@ -47,9 +60,21 @@ def fresh_validity(ep, oid, t_frame, delays) -> float:
     if o is None:
         return 0.0
     anchor = o.xy_at(float(t_frame))
-    tol = grasp_tolerance(o)
-    return float(np.mean([np.linalg.norm(o.xy_at(float(t_frame) + float(d)) - anchor) <= tol
-                          for d in np.atleast_1d(delays)]))
+    return float(np.mean([lands_on(ep, o, anchor, float(t_frame) + float(d)) for d in np.atleast_1d(delays)]))
+
+
+def target_graspable(ep, t) -> bool | None:
+    """v8.6.1 post-decision log (E1 timing decomposition): could ANY policy have picked the target at time t?
+    True if a pick at the target's true position at t succeeds under the executor (on the table and within
+    reach, nearest object, physical, narrower than the gripper). None when the episode has no target."""
+    from .world import execute
+    o = _obj(ep, ep.target) if ep.target is not None else None
+    if o is None:
+        return None
+    return bool(execute(ep, "pick", tuple(o.xy_at(float(t))), float(t))["success"])
+
+
+F0_HORIZONS = (2.0, 5.0, 10.0)   # s after the decision frame: the E3-A population that every episode contributes
 
 
 def oracle_rho(env, k, delays, frame=None, kind="now", t_fresh=None) -> float:
@@ -72,5 +97,10 @@ def oracle_rho(env, k, delays, frame=None, kind="now", t_fresh=None) -> float:
         if frame.memory:
             # the hand-off from memory succeeds only if the object is still where it was remembered
             return tag_validity(ep, frame, k, [0.0])
-        return 1.0
+        # a live object is re-observed at its true position; the grasp then lands if the object is in reach
+        o = _obj(ep, frame.tag_truth.get(k))
+        if o is None:
+            return 0.0
+        t = env.clock + float(np.atleast_1d(delays)[0])
+        return float(lands_on(ep, o, o.xy_at(t), t))
     return tag_validity(ep, frame, k, delays)

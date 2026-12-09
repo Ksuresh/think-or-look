@@ -25,6 +25,34 @@ PF = "allocator_probe_free"
 MARGIN, MARGIN2, ALPHA, MISSING_MAX = 0.10, 0.05, 0.025, 0.05
 SHIFTS = ["speed1.5", "speed2", "kappa1.5", "kappa2"]
 ENVS = ["A", "B"]
+GATE = {"path": ROOT / "protocol" / "shift_validity.json", "table": None}
+GATE_MIN = 0.95
+
+
+def _gate_table():
+    if GATE["table"] is None:
+        p = GATE["path"]
+        GATE["table"] = json.loads(Path(p).read_text()) if p and Path(p).exists() else {}
+    return GATE["table"]
+
+
+def f3_eligible(env, cond, role, dirs):
+    """v8.6.1 shift-validity gate (protocol): an F3 comparison is confirmatory only if, for each model, the
+    primary allocator AND the comparator have >= 95% of moving targets graspable at their own median decision
+    time (scripts/check_shift_validity.py: v8.5 decision times on used seeds, geometry on seeds 110-169).
+    Returns (eligible, detail). With the gate disabled (--gate none) every comparison is eligible."""
+    if GATE["path"] is None:
+        return True, "gate disabled"
+    tab = _gate_table().get(f"{env}:{cond}", {}).get("per_model", {})
+    detail = {}
+    for m in MODELS:
+        name = comparator(env, m, cond, role, dirs)
+        v85 = "allocator_tree_pf" if name.startswith("allocator_tree_pf") else name    # latency-aware tree: same tree
+        for pol in (PF, v85):
+            g = tab.get(m, {}).get(pol, {}).get("p50", {}).get("graspable")
+            detail[f"{m}/{pol}"] = g
+    ok = bool(detail) and all(g is not None and g >= GATE_MIN for g in detail.values())
+    return ok, detail
 
 
 # ------------------------------------------------------------------ data
@@ -56,7 +84,8 @@ def comparator(env, model, cond, role, dirs):
             "tree_pf": "allocator_tree_pf", "tree_pf_lat": "allocator_tree_pf_lat" if kappa else "allocator_tree_pf",
             "rule": "rule", "rule_lat": "rule_kappa" if kappa else "rule",
             "budget": "budget_matched_escalation", "undeclared": "allocator_probe_free_undeclared",
-            "none": "pf_validity_none", "det": "pf_validity_det", "oracle": "pf_validity_oracle"}[role]
+            "none": "pf_validity_none", "det": "pf_validity_det", "oracle": "pf_validity_oracle",
+            "final_none": "pf_final_none", "final_det": "pf_final_det", "final_oracle": "pf_final_oracle"}[role]
 
 
 def paired(df, env, cond, a_role, b_role, dirs, a_policy=PF):
@@ -131,7 +160,10 @@ def families(df, dirs):
             lat = cond.startswith("kappa")
             for role in (("best_fixed_lat", "tree_pf_lat") if lat else ("best_fixed", "tree_pf")):
                 d, pm = paired(df, env, cond, None, role, dirs)
-                F["F3_E1_primary"][f"{env}: {cond} vs {role}"] = dict(summ(d), per_model={k: summ(v) for k, v in pm.items()})
+                ok, gate = f3_eligible(env, cond, role, dirs)
+                fam = "F3_E1_primary" if ok else "F3_ineligible_descriptive"
+                F.setdefault(fam, {})[f"{env}: {cond} vs {role}"] = dict(summ(d), per_model={k: summ(v) for k, v in pm.items()},
+                                                                         gate=gate)
             for role in (("tree_lat", "rule_lat") if lat else ("tree", "rule")):
                 d, _ = paired(df, env, cond, None, role, dirs)
                 F["F4_E1_secondary"][f"{env}: {cond} vs {role}"] = summ(d)
@@ -152,6 +184,10 @@ def families(df, dirs):
     alpha = {"F1_E2_primary": ALPHA, "F2_E2_secondary": ALPHA, "F3_E1_primary": ALPHA,
              "F4_E1_secondary": ALPHA, "F5_E3": None}
     for fam, tests in F.items():
+        if fam == "F3_ineligible_descriptive":           # intervals only, outside every Holm family
+            for r in tests.values():
+                r["reject"], r["note"] = None, "not eligible under the shift-validity gate: descriptive only"
+            continue
         if fam == "F1_E2_primary":                       # intersection-union: each at alpha, no adjustment
             for r in tests.values():
                 r["reject"] = r.get("p") is not None and r["p"] < ALPHA
@@ -175,7 +211,7 @@ def brier_diff(df, env):
     rows = []
     g = df[(df.env == env) & (df.condition == "nominal") & (df.policy == PF)]
     for _, r in g.iterrows():
-        ev = r["validity_eval"] or []
+        ev = [v for v in (r["validity_eval"] or []) if v.get("question", "act_now") == "act_now"]
         if not ev:
             continue
         bp = np.mean([(v["pred_prob"] - v["truth"]) ** 2 for v in ev])
@@ -192,7 +228,8 @@ def estimator_metrics(df):
     out = {}
     for env in ENVS:
         g = df[(df.env == env) & (df.condition == "nominal") & (df.policy == PF)]
-        ev = pd.DataFrame([dict(v, model=r["model"]) for _, r in g.iterrows() for v in (r["validity_eval"] or [])])
+        ev = pd.DataFrame([dict(v, model=r["model"]) for _, r in g.iterrows() for v in (r["validity_eval"] or [])
+                           if v.get("question", "act_now") == "act_now"])
         if ev.empty:
             continue
         for stratum, s in (("all", ev), ("moving", ev[ev.moving]), ("memory", ev[ev.memory])):
@@ -209,6 +246,124 @@ def estimator_metrics(df):
                                 auroc=float(roc_auc_score(y, p)) if len(set(y)) > 1 else None)
             out[f"{env}/{stratum}"] = res
     return out
+
+
+# ------------------------------------------------------------------ v8.6.1 descriptive (no tests, intervals only)
+def _metrics(s):
+    from sklearn.metrics import roc_auc_score
+    res = {}
+    for col in ("pred_prob", "pred_det"):
+        p = s[col].clip(1e-4, 1 - 1e-4).values
+        y = s.truth.values
+        bins = np.minimum((p * 10).astype(int), 9)
+        ece = sum(abs(p[bins == b].mean() - y[bins == b].mean()) * (bins == b).mean() for b in range(10) if (bins == b).any())
+        res[col] = dict(n=len(s), base_rate=float(y.mean()), brier=float(np.mean((p - y) ** 2)),
+                        logloss=float(-np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))), ece=float(ece),
+                        auroc=float(roc_auc_score(y, p)) if len(set(y)) > 1 else None)
+    return res
+
+
+def _strata(ev, moving_col):
+    """Pre-specified strata: moving (the questioned tag's estimated speed above threshold, live frame),
+    static live frame, memory frame."""
+    live = ~ev.memory.astype(bool)
+    return (("all", ev), ("moving", ev[live & ev[moving_col].astype(bool)]),
+            ("static_live", ev[live & ~ev[moving_col].astype(bool)]), ("memory", ev[ev.memory.astype(bool)]))
+
+
+def e3a_populations(df):
+    """E3-A, two populations, primary allocator, nominal condition.
+    act_now (CONDITIONAL): one question per final step reached with a pick of a visible tag; logged whatever
+      the final choice (act, abstain, re-localize). Episodes where the model abstained or named no visible tag
+      contribute none; the eligible fraction is reported per family.
+    f0_horizon (UNCONDITIONAL): every tag of the initial decision frame at 2, 5 and 10 s; every episode
+      contributes, independent of the intervention later chosen. One copy per (episode, tag, horizon)."""
+    out = {}
+    for env in ENVS:
+        g = df[(df.env == env) & (df.condition == "nominal") & (df.policy == PF)]
+        if g.empty:
+            continue
+        rows = [dict(v, key=r["key"], model=r["model"]) for _, r in g.iterrows() for v in (r["validity_eval"] or [])]
+        ev = pd.DataFrame(rows)
+        if ev.empty:
+            continue
+        an = ev[ev.question == "act_now"]
+        elig = (g.assign(n_q=[sum(v.get("question", "act_now") == "act_now" for v in (r or [])) for r in g.validity_eval])
+                .groupby("scenario").n_q.apply(lambda x: float((x > 0).mean())))
+        out[f"{env}/act_now"] = dict(eligible_fraction_by_family=elig.to_dict(),
+                                     eligible_fraction=float((g.validity_eval.apply(
+                                         lambda r: any(v.get("question", "act_now") == "act_now" for v in (r or [])))).mean()),
+                                     strata={k: _metrics(s) for k, s in _strata(an, "tag_moving" if "tag_moving" in an else "moving") if len(s)})
+        f0 = ev[ev.question == "f0_horizon"].drop_duplicates(["key", "tag", "horizon"])
+        out[f"{env}/f0_horizon"] = {f"h={h:g}s": {k: _metrics(s) for k, s in _strata(fh, "tag_moving") if len(s)}
+                                    for h, fh in f0.groupby("horizon")}
+    return out
+
+
+def e3_decomposition(df, dirs):
+    """Separates the effect of validity estimation from the effect of the intervention it causes, per mode X:
+      total     = U(prob, full) - U(X, full)            (the registered F5 utility comparisons for X = none, det)
+      final     = U(prob, full) - U(prob planning, X final)   identical evidence: the final-step effect alone
+      selection = total - final                          the effect through the interventions chosen
+    plus the fraction of episodes where the X variant gathered exactly the same evidence. Intervals only."""
+    out = {}
+    for env in ENVS:
+        for X in ("none", "det", "oracle"):
+            tot, _ = paired(df, env, "nominal", None, X, dirs)
+            fin, _ = paired(df, env, "nominal", None, f"final_{X}", dirs)
+            sel, _ = paired(df, env, "nominal", f"final_{X}", X, dirs)
+            same = []
+            for m in MODELS:
+                g = df[(df.env == env) & (df.condition == "nominal") & (df.model == m)].set_index(["key", "policy"])
+                for k in g.index.get_level_values(0).unique():
+                    try:
+                        same.append(g.loc[(k, PF), "evidence"] == g.loc[(k, f"pf_validity_{X}"), "evidence"])
+                    except KeyError:
+                        pass
+            fin_same = []
+            for m in MODELS:
+                g = df[(df.env == env) & (df.condition == "nominal") & (df.model == m)].set_index(["key", "policy"])
+                for k in g.index.get_level_values(0).unique():
+                    try:
+                        fin_same.append(g.loc[(k, PF), "evidence"] == g.loc[(k, f"pf_final_{X}"), "evidence"])
+                    except KeyError:
+                        pass
+            out[f"{env}/{X}"] = dict(total=summ(tot, sided="two"), final_step=summ(fin, sided="two"),
+                                     selection=summ(sel, sided="two"),
+                                     same_evidence_full_variant=float(np.mean(same)) if same else None,
+                                     same_evidence_final_variant=float(np.mean(fin_same)) if fin_same else None)
+    return out
+
+
+def timing_decomposition(df, dirs):
+    """E1: how much of each policy's loss comes from acting after the target stopped being pickable.
+    target_graspable_exec = a pick at the target's TRUE position at the policy's action time would succeed.
+    Per environment, condition and policy (pick episodes only), and for the primary allocator minus each F3
+    comparator: the difference in that rate beside the utility difference. Intervals only, no tests."""
+    if "target_graspable_exec" not in df:
+        return {}
+    d = df[df.target_graspable_exec.notna()].copy()
+    d["gx"] = d.target_graspable_exec.astype(float)
+    t = (d.groupby(["env", "condition", "policy"])
+          .agg(n=("gx", "size"), graspable_at_action=("gx", "mean"), success=("success", "mean"),
+               utility=("utility", "mean")).reset_index())
+    cmp = {}
+    for env in ENVS:
+        for cond in ["nominal"] + SHIFTS + ["combined"]:
+            lat = cond.startswith("kappa") or cond == "combined"
+            for role in (("best_fixed_lat", "tree_pf_lat") if lat else ("best_fixed", "tree_pf")):
+                per = []
+                for m in MODELS:
+                    g = d[(d.env == env) & (d.condition == cond) & (d.model == m)]
+                    if g.empty:
+                        continue
+                    a = g[g.policy == PF].set_index("key").gx
+                    b = g[g.policy == comparator(env, m, cond, role, dirs)].set_index("key").gx
+                    per.append((a - b).dropna().rename(m))
+                if per:
+                    diff = pd.concat(per, axis=1).mean(axis=1, skipna=False).dropna()
+                    cmp[f"{env}: {cond} PF minus {role}: graspable-at-action rate"] = summ(diff, sided="two")
+    return dict(table=t.to_dict(orient="records"), comparisons=cmp)
 
 
 def describe(df, dirs):
@@ -240,8 +395,12 @@ def claims(F):
         c[f"{env}: non-inferior to best fixed (0.10)"] = F["F1_E2_primary"][f"{env}: NI 0.10 vs best fixed"]["reject"]
         for cond in SHIFTS:
             roles = ("best_fixed_lat", "tree_pf_lat") if cond.startswith("kappa") else ("best_fixed", "tree_pf")
-            ok = all(F["F3_E1_primary"][f"{env}: {cond} vs {r}"].get("reject") for r in roles)
+            keys = [f"{env}: {cond} vs {r}" for r in roles]
             label = " (information-matched baselines)" if cond.startswith("kappa") else ""
+            if not all(k in F["F3_E1_primary"] for k in keys):
+                c[f"{env}: advantage under {cond}{label}"] = "not tested (comparison not eligible under the gate)"
+                continue
+            ok = all(F["F3_E1_primary"][k].get("reject") for k in keys)
             c[f"{env}: advantage under {cond}{label}"] = bool(ok)
         c[f"{env}: accounting for validity improves decisions"] = bool(F["F5_E3"][f"{env}: utility prob vs validity removed"].get("reject"))
         c[f"{env}: probabilistic validity better than deterministic"] = bool(
@@ -260,7 +419,9 @@ def main():
     ap.add_argument("--frozen-A", default=str(FROZEN["A"]))
     ap.add_argument("--frozen-B", default=str(FROZEN["B"]))
     ap.add_argument("--models", nargs="+", default=MODELS)
+    ap.add_argument("--gate", default=str(GATE["path"]), help="shift-validity table, or 'none' to disable the gate")
     a = ap.parse_args()
+    GATE["path"] = None if a.gate == "none" else Path(a.gate)
     FROZEN.update(A=Path(a.frozen_A), B=Path(a.frozen_B))
     MODELS[:] = a.models
     dirs = {"A": a.A, "B": a.B}
@@ -278,7 +439,9 @@ def main():
     t, ch = describe(df, dirs)
     t.to_csv(out / "describe.csv", index=False)
     ch.rename("share").reset_index().to_csv(out / "choices.csv", index=False)
-    res = dict(families=F, pooled_supplementary=supp, estimator_metrics=estimator_metrics(df),
+    res = dict(families=F, f3_gate=dict(path=str(GATE["path"]), min_graspable_at_p50=GATE_MIN), pooled_supplementary=supp, estimator_metrics=estimator_metrics(df),
+               e3a_populations=e3a_populations(df), e3_decomposition=e3_decomposition(df, dirs),
+               timing_decomposition=timing_decomposition(df, dirs),
                completeness=completeness(df, None), counts={f: len(v) for f, v in F.items()}, **claims(F))
     (out / "e123_results.json").write_text(json.dumps(res, indent=1, default=float))
     print(json.dumps(dict(counts=res["counts"], claims=res["claims"], disagree=res["environments_disagree_on"],

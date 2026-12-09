@@ -859,15 +859,21 @@ def stage_kselect(cfg, model, shard, workers):
         for name in names:
             if (ep.key, name) in done:
                 continue
+            t0 = time.time()
             res = pols[name](SimEnv(ep, ctx))
             append(path, dict(key=ep.key, scenario=ep.scenario, seed=ep.seed, model=model, policy=name,
-                              utility=res.utility))
+                              utility=res.utility, calls=res.ledger.get("calls", 0),
+                              parse_fail=res.ledger.get("parse_fail", 0), cache_hits=res.ledger.get("cache_hits", 0),
+                              wall_episode_s=round(time.time() - t0, 3)))
+    t_start = time.time()
     parallel(episodes(cfg, ["validation"]), run, workers)
+    wall = round(time.time() - t_start, 1)
     df = pd.DataFrame(_load(path))
     m = df.groupby("policy").utility.mean()
     fx, ru = m[m.index.str.startswith("fixed_")], m[m.index.str.startswith("rule|")]
     out = dict(condition=cond, best_fixed=fx.idxmax(), best_rule=ru.idxmax(),
-               validation_utility={k: round(float(v), 4) for k, v in m.items()})
+               validation_utility={k: round(float(v), 4) for k, v in m.items()},
+               validation_seeds=cfg["seeds"]["validation"], wall_s_last_session=wall)
     (out_dir(cfg, model) / f"selection_kappa_{cond['name']}.json").write_text(json.dumps(out, indent=1))
     print(f"kselect {model} {cond['name']}: best fixed {out['best_fixed']}, rule {out['best_rule']}")
 
@@ -897,7 +903,13 @@ def confirm_policies(cfg, model, ctx):
                     "rule_kappa": (pols[ks["best_rule"]], base)})
     if cond["e3"]:
         for mode in E3_MODES:
+            # full variant: this validity mode in planning (intervention choice) AND in the final-action step
             out[f"pf_validity_{mode}"] = (pols["allocator_probe_free"], dataclasses.replace(allo, validity_mode=mode))
+            # v8.6.1 decomposition: probabilistic validity in planning, this mode in the final step only. It
+            # gathers exactly the evidence of allocator_probe_free (same interventions, so every model call is
+            # a cache hit), so its difference from allocator_probe_free is the final-step effect alone.
+            out[f"pf_final_{mode}"] = (pols["allocator_probe_free"],
+                                       dataclasses.replace(allo, validity_mode="prob", final_validity_mode=mode))
     return out
 
 
@@ -909,23 +921,48 @@ def stage_confirm(cfg, model, shard, workers):
     ctx = build_ctx(cfg, model, perturbed(cfg), final_mode="full")
     pols = confirm_policies(cfg, model, ctx)
     path = out_dir(cfg, model) / f"confirm_{cond['name']}.jsonl"
-    (out_dir(cfg, model) / f"confirm_{cond['name']}_meta.json").write_text(json.dumps(dict(
+    meta_p0 = out_dir(cfg, model) / f"confirm_{cond['name']}_meta.json"
+    prev = json.loads(meta_p0.read_text()).get("sessions", []) if meta_p0.exists() else []
+    meta_p0.write_text(json.dumps(dict(
         condition=cond, policies=sorted(pols), seeds=cfg["seeds"]["test"], scenarios=cfg["scenarios"],
-        manifest_source=manifest["source_commit"], code_version=_code_version()), indent=1))
+        manifest_source=manifest["source_commit"], manifest_sha256=manifest.get("sha256"),
+        code_version=_code_version(), sessions=prev), indent=1))
     done = jsonl_done(path, lambda r: (r["key"], r["policy"]))
+    err_path = out_dir(cfg, model) / f"confirm_{cond['name']}_errors.jsonl"
 
     def run(ep):
+        failed = []
         for name, (fn, c) in pols.items():
             if (ep.key, name) in done:
                 continue
-            res = fn(SimEnv(ep, c))
+            t0 = time.time()
+            try:
+                res = fn(SimEnv(ep, c))
+            except Exception as e:                 # infrastructure failure: logged, rerun on resume (once)
+                append(err_path, dict(key=ep.key, policy=name, error=f"{type(e).__name__}: {e}"[:500],
+                                      at=time.strftime("%Y-%m-%dT%H:%M:%S")))
+                failed.append(name)
+                continue
+            final = next((s.get("choice") for s in reversed(res.trace) if s.get("step") == "final"), None)
             append(path, dict(key=ep.key, base_key=ep.base_key, scenario=ep.scenario, seed=ep.seed, model=model,
                               policy=name, condition=cond["name"], kappa=cond["kappa"], speed_scale=cond["speed_scale"],
                               utility=res.utility, success=res.success, wrong=res.wrong, abstained=res.abstained,
                               outcome=res.outcome, decision_time=res.decision_time, ktokens=res.ktokens,
                               calls=res.calls, intervention=res.intervention, raw_identified=res.raw_identified,
+                              final_choice=final, target_graspable_exec=res.target_graspable_exec,
+                              evidence=[s.get("intervention", "look") for s in res.trace if s.get("step") in ("call", "look")],
+                              ledger=res.ledger, wall_episode_s=round(time.time() - t0, 3),
+                              validity_log=res.validity_log,
                               validity_eval=res.validity_eval))
+        if failed:
+            raise RuntimeError(f"{ep.key}: {len(failed)} policies failed: {failed[:3]}")
+    t_start = time.time()
     parallel(episodes(cfg, ["test"], shard), run, workers)
+    meta_p = out_dir(cfg, model) / f"confirm_{cond['name']}_meta.json"
+    meta = json.loads(meta_p.read_text())
+    meta.setdefault("sessions", []).append(dict(shard=shard, workers=workers, wall_s=round(time.time() - t_start, 1),
+                                                finished=time.strftime("%Y-%m-%dT%H:%M:%S")))
+    meta_p.write_text(json.dumps(meta, indent=1))
     print(f"confirm {model} {cond['name']}: done")
 
 

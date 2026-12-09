@@ -351,6 +351,20 @@ def grasp_tolerance(o) -> float:
     return GRASP_RADIUS
 
 
+def in_workspace(ep: Episode, obj, t: float) -> bool:
+    """v8.6.1: the scripted executor's workspace is the table. An object is reachable only while its whole
+    footprint is on the table: centre inside the table rectangle shrunk by the object's half-width (ENV-A) or
+    footprint radius (ENV-B). Before v8.6.1 the executor had no such check, so a belt object that had slid off
+    the table could still be 'grasped' (5 of 8,519 successes in the v8.5 ENV-A moving families, 0 in ENV-B)."""
+    if getattr(ep.spec, "env", "A") == "B":
+        from .envb import TABLE_HALF_B as half_xy
+    else:
+        from .scenes import TABLE_HALF as half_xy
+    x, y = obj.xy_at(t)
+    h = obj.foot if hasattr(obj, "foot") else obj.width() / 2
+    return abs(x) <= half_xy[0] - h and abs(y) <= half_xy[1] - h
+
+
 def execute(ep: Episode, action: str, grasp_xy, t_exec: float) -> dict:
     """Score a final action. grasp_xy is the observed position the arm moves to (None if abstaining)."""
     res = dict(t_exec=t_exec, outcome=None, success=False, wrong_action=False, abstained=False)
@@ -370,6 +384,9 @@ def execute(ep: Episode, action: str, grasp_xy, t_exec: float) -> dict:
         res["outcome"] = "miss"
         return res
     d, obj = min(hits, key=lambda h: h[0])
+    if not in_workspace(ep, obj, t_exec):            # v8.6.1: off the table = out of the arm's reach
+        res["outcome"] = "out_of_reach"
+        return res
     if ep.target is None or obj.oid != ep.target:
         res["outcome"] = ("grasped_print" if not obj.physical else
                           "infeasible_grasp" if obj.width() > GRIPPER_MAX else "wrong_object")
