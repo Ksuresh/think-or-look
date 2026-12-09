@@ -275,8 +275,9 @@ def test_rc_does_not_undo_memory_staleness():
     import inspect
     from tol import allocator, env as envmod
     src_a, src_e = inspect.getsource(allocator.plan), inspect.getsource(envmod.SimEnv.finish)
-    assert "env.rho(k, [T_RC], 0.0)" not in src_a and "env.rho(k, [T_RC], M)" in src_a
-    assert "self.rho(k, [T_RC], 0.0)" not in src_e and "self.rho(k, [T_RC], M)" in src_e
+    # v8.6: the calls carry keyword arguments for the oracle mode, so match the positional arguments
+    assert "env.rho(k, [T_RC], 0.0" not in src_a and "env.rho(k, [T_RC], M," in src_a
+    assert "self.rho(k, [T_RC], 0.0" not in src_e and "self.rho(k, [T_RC], M," in src_e
     from tol.validity import rho_geo
     h = 0.0116
     fresh = rho_geo((0.0, 0.0), 0.006, [1.0], 0.0, h)

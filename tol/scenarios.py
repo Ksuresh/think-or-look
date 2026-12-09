@@ -49,9 +49,18 @@ class Episode:
     variant: str = ""            # sub-condition (e.g. S6 decoy vs real)
     phrase: str = ""             # object phrase of the instruction (detector query), e.g. "green cylinder"
     target_speed: float = 0.0    # m/s, ground truth (never shown to policies)
+    speed_scale: float = 1.0     # v8.6 E1: belt speeds multiplied by this (1 = nominal)
 
     @property
     def key(self) -> str:
+        """Episode identity; frames and model calls are cached under it, so a speed-shifted episode
+        (same scene, faster belt) must get its own key (v8.6)."""
+        base = f"{self.scenario}-{self.seed:04d}"
+        return base if self.speed_scale == 1.0 else f"{base}-x{self.speed_scale:g}"
+
+    @property
+    def base_key(self) -> str:
+        """Scene identity without the condition: pairs a shifted episode with its nominal one."""
         return f"{self.scenario}-{self.seed:04d}"
 
     def to_dict(self):
@@ -399,10 +408,15 @@ BELT_SPEEDS = {                       # m/s
 }
 
 
-def make_episode(scenario: str, seed: int, **kw) -> Episode:
+SPEED_DEFAULTS = {"S5S": 0.0015}     # belt families whose speed is the generator default, not drawn per seed
+
+
+def make_episode(scenario: str, seed: int, speed_scale: float = 1.0, **kw) -> Episode:
+    """speed_scale (v8.6, E1): every belt speed multiplied after it is drawn; the RNG draws, and so the scene
+    geometry, are unchanged, and the stated speed in the prompt and the ENV-B tracker follow it."""
     if scenario.startswith("B"):                              # ENV-B families (tol/envb.py)
         from .envb import make_episode_b
-        return make_episode_b(scenario, seed)
+        return make_episode_b(scenario, seed, speed_scale=speed_scale)
     # string seeds are stable across Python processes (unlike hash())
     gen_key = "S5D" if scenario == "S5D0" else scenario      # S5D0 = identical scene, belt stopped
     rng = random.Random(f"{gen_key}:{seed}")
@@ -413,8 +427,13 @@ def make_episode(scenario: str, seed: int, **kw) -> Episode:
     # belt speed is varied across seeds (paper Table II: "speed varied"); every seed block covers every level
     if scenario in BELT_SPEEDS:
         kw.setdefault("speed", BELT_SPEEDS[scenario][seed % len(BELT_SPEEDS[scenario])])
+    elif scenario in SPEED_DEFAULTS and speed_scale != 1.0:
+        kw.setdefault("speed", SPEED_DEFAULTS[scenario])
+    if speed_scale != 1.0 and "speed" in kw:
+        kw["speed"] = kw["speed"] * float(speed_scale)
     out = GENERATORS[gen_key](rng, **kw)
     ep = Episode(scenario=scenario, seed=seed, **out)
+    ep.speed_scale = float(speed_scale) if scenario in BELT_SPEEDS or scenario in SPEED_DEFAULTS else 1.0
     ep.phrase = object_phrase(ep.instruction)
     if ep.target is not None:
         t = next(o for o in ep.spec.objects if o.oid == ep.target)

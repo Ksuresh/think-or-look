@@ -62,7 +62,8 @@ def episodes(cfg, blocks, shard=(0, 1), scenarios=None):
     scen = scenarios or cfg["scenarios"]
     eps = [(s, sd) for b in blocks for sd in seeds_of(cfg, b) for s in scen]
     i, n = shard
-    return [make_episode(s, sd) for k, (s, sd) in enumerate(eps) if k % n == i]
+    sc = float(cfg.get("speed_scale", 1.0))
+    return [make_episode(s, sd, speed_scale=sc) for k, (s, sd) in enumerate(eps) if k % n == i]
 
 
 def out_dir(cfg, model):
@@ -793,6 +794,146 @@ def stage_wsweep(cfg, model, shard, workers):
     print("wsweep best fixed:", best)
 
 
+# ---- v8.6: E1-E3 on fresh seeds with frozen v8.5 policies (protocol/E1-E3_ANALYSIS_PROTOCOL.md)
+
+E3_MODES = ("none", "det", "oracle")      # E3 validity variants of the probe-free allocator (prob = primary)
+
+
+def _frozen_dir(cfg, model=None):
+    d = Path(cfg["frozen_from"])
+    return d / model if model else d
+
+
+def verify_frozen(cfg):
+    """Refuse to run unless every frozen v8.5 artifact for this environment matches the committed manifest;
+    then copy the latency model into the run folder (build_ctx reads it there)."""
+    import shutil
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from freeze_manifest import MANIFEST, check
+    manifest = json.loads(Path(cfg.get("manifest", MANIFEST)).read_text())
+    bad = check(manifest, _frozen_dir(cfg), cfg["env_id"])
+    if bad:
+        raise StageFailed("frozen artifacts differ from protocol/frozen_v85_manifest.json: " + "; ".join(bad[:5]))
+    Path(cfg["out"]).mkdir(parents=True, exist_ok=True)
+    shutil.copy(_frozen_dir(cfg) / "latency_model.json", Path(cfg["out"]) / "latency_model.json")
+    return manifest
+
+
+def _frozen(cfg, model):
+    fd = _frozen_dir(cfg, model)
+    with open(fd / "estimators.pkl", "rb") as fh:
+        est = pickle.load(fh)
+    with open(fd / "learned_allocators.pkl", "rb") as fh:
+        learned = pickle.load(fh)
+    with open(fd / "learned_pf.pkl", "rb") as fh:
+        tree_pf = pickle.load(fh)["tree_pf"]
+    sel = json.loads((fd / "selection.json").read_text())
+    rule = json.loads((fd / "selection_rule.json").read_text())["best_rule"]
+    return est, learned, tree_pf, sel, rule
+
+
+def _cond(cfg):
+    c = cfg.get("condition", {})
+    return dict(name=c.get("name", "nominal"), kappa=float(cfg.get("kappa", 1.0)),
+                speed_scale=float(cfg.get("speed_scale", 1.0)), e3=bool(c.get("e3", True)))
+
+
+def stage_kselect(cfg, model, shard, workers):
+    """E1 latency, fair baselines: under the declared slow-down kappa, re-select the best fixed configuration
+    and the perception-rule settings on the VALIDATION block (never the test block), as the allocator is
+    re-informed by kappa. Writes selection_kappa.json in the run folder."""
+    import dataclasses
+    import pandas as pd
+    from .allocator import rule_policies
+    verify_frozen(cfg)
+    cond = _cond(cfg)
+    est, learned, tree_pf, sel, _ = _frozen(cfg, model)
+    ctx = build_ctx(cfg, model, perturbed(cfg), est=est, final_mode="full")
+    ctx = dataclasses.replace(ctx, delta=float(sel.get("delta", 0.0)))
+    pols = all_policies(sel["tau_esc"], sel["tau_budget"], None, None, extras=True)
+    names = sorted([n for n in pols if n.startswith("fixed_")] + sorted(rule_policies()))
+    path = out_dir(cfg, model) / f"kselect_{cond['name']}.jsonl"
+    done = jsonl_done(path, lambda r: (r["key"], r["policy"]))
+
+    def run(ep):
+        for name in names:
+            if (ep.key, name) in done:
+                continue
+            res = pols[name](SimEnv(ep, ctx))
+            append(path, dict(key=ep.key, scenario=ep.scenario, seed=ep.seed, model=model, policy=name,
+                              utility=res.utility))
+    parallel(episodes(cfg, ["validation"]), run, workers)
+    df = pd.DataFrame(_load(path))
+    m = df.groupby("policy").utility.mean()
+    fx, ru = m[m.index.str.startswith("fixed_")], m[m.index.str.startswith("rule|")]
+    out = dict(condition=cond, best_fixed=fx.idxmax(), best_rule=ru.idxmax(),
+               validation_utility={k: round(float(v), 4) for k, v in m.items()})
+    (out_dir(cfg, model) / f"selection_kappa_{cond['name']}.json").write_text(json.dumps(out, indent=1))
+    print(f"kselect {model} {cond['name']}: best fixed {out['best_fixed']}, rule {out['best_rule']}")
+
+
+def confirm_policies(cfg, model, ctx):
+    """name -> (policy callable, ctx) for one condition; every policy frozen at v8.5."""
+    import dataclasses
+    cond = _cond(cfg)
+    est, learned, tree_pf, sel, rule = _frozen(cfg, model)
+    base = dataclasses.replace(ctx, est=est, delta=float(sel.get("delta", 0.0)))
+    pols = all_policies(sel["tau_esc"], sel["tau_budget"], learned["table"], learned["tree"], tree_pf, extras=True)
+    shifted_latency = cond["kappa"] != 1.0
+    allo = dataclasses.replace(base, declare_kappa=shifted_latency)          # declared kappa (primary)
+    out = {"allocator_probe_free": (pols["allocator_probe_free"], allo),
+           "allocator": (pols["allocator"], allo),
+           "allocator_tree": (pols["allocator_tree"], base),
+           "allocator_tree_pf": (pols["allocator_tree_pf"], base),
+           "rule": (pols[rule], base),
+           "budget_matched_escalation": (pols["budget_matched_escalation"], base)}
+    out.update({n: (pols[n], base) for n in pols if n.startswith("fixed_")})
+    if shifted_latency:
+        aware = dataclasses.replace(base, latency_aware=True)
+        ks = json.loads((out_dir(cfg, model) / f"selection_kappa_{cond['name']}.json").read_text())
+        out.update({"allocator_probe_free_undeclared": (pols["allocator_probe_free"], base),
+                    "allocator_tree_lat": (pols["allocator_tree"], aware),
+                    "allocator_tree_pf_lat": (pols["allocator_tree_pf"], aware),
+                    "rule_kappa": (pols[ks["best_rule"]], base)})
+    if cond["e3"]:
+        for mode in E3_MODES:
+            out[f"pf_validity_{mode}"] = (pols["allocator_probe_free"], dataclasses.replace(allo, validity_mode=mode))
+    return out
+
+
+def stage_confirm(cfg, model, shard, workers):
+    """E1-E3: every frozen policy on the fresh test block (seeds 80-109) under this config's condition.
+    Never fits or selects. Writes confirm_<condition>.jsonl in the run folder."""
+    manifest = verify_frozen(cfg)
+    cond = _cond(cfg)
+    ctx = build_ctx(cfg, model, perturbed(cfg), final_mode="full")
+    pols = confirm_policies(cfg, model, ctx)
+    path = out_dir(cfg, model) / f"confirm_{cond['name']}.jsonl"
+    (out_dir(cfg, model) / f"confirm_{cond['name']}_meta.json").write_text(json.dumps(dict(
+        condition=cond, policies=sorted(pols), seeds=cfg["seeds"]["test"], scenarios=cfg["scenarios"],
+        manifest_source=manifest["source_commit"], code_version=_code_version()), indent=1))
+    done = jsonl_done(path, lambda r: (r["key"], r["policy"]))
+
+    def run(ep):
+        for name, (fn, c) in pols.items():
+            if (ep.key, name) in done:
+                continue
+            res = fn(SimEnv(ep, c))
+            append(path, dict(key=ep.key, base_key=ep.base_key, scenario=ep.scenario, seed=ep.seed, model=model,
+                              policy=name, condition=cond["name"], kappa=cond["kappa"], speed_scale=cond["speed_scale"],
+                              utility=res.utility, success=res.success, wrong=res.wrong, abstained=res.abstained,
+                              outcome=res.outcome, decision_time=res.decision_time, ktokens=res.ktokens,
+                              calls=res.calls, intervention=res.intervention, raw_identified=res.raw_identified,
+                              validity_eval=res.validity_eval))
+    parallel(episodes(cfg, ["test"], shard), run, workers)
+    print(f"confirm {model} {cond['name']}: done")
+
+
+def _code_version():
+    p = Path(__file__).resolve().parents[1] / "kaggle_run" / "CODE_VERSION"
+    return p.read_text().strip() if p.exists() else "unknown"
+
+
 LOSO_GROUPS = {"S5D": ("S5D", "S5D0"), "S5D0": None}   # S5-D and its stopped-belt control leave together
 
 
@@ -833,7 +974,7 @@ def main(argv=None):
     ap.add_argument("config")
     ap.add_argument("--stage", required=True,
                     choices=["smoke", "latency", "latency_refit", "factorial", "collect", "fit", "stage3", "validate", "select", "test",
-                             "sweep", "lamsweep", "loso", "baselines", "wsweep"])
+                             "sweep", "lamsweep", "loso", "baselines", "wsweep", "kselect", "confirm"])
     ap.add_argument("--model", required=True)
     ap.add_argument("--shard", default="0/1")
     ap.add_argument("--workers", type=int, default=None)
@@ -859,7 +1000,9 @@ def main(argv=None):
      "lamsweep": lambda: stage_lamsweep(cfg, a.model, (i, n), w),
      "loso": lambda: stage_loso(cfg, a.model, (i, n), w),
      "baselines": lambda: stage_baselines(cfg, a.model, (i, n), w),
-     "wsweep": lambda: stage_wsweep(cfg, a.model, (i, n), w)}
+     "wsweep": lambda: stage_wsweep(cfg, a.model, (i, n), w),
+     "kselect": lambda: stage_kselect(cfg, a.model, (i, n), w),
+     "confirm": lambda: stage_confirm(cfg, a.model, (i, n), w)}
     try:
         stages[a.stage]()
     except DeadlineReached:

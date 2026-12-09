@@ -46,6 +46,8 @@ def plan(env: SimEnv, variant: str = "full"):
         o = s2.probs(a, x)
         pbar = o["q"] / o["pi"] if o["pi"] >= PI_MIN else 0.0
         lat = np.asarray(est.latency.get(a, [1.0]), float)
+        if getattr(ctx, "declare_kappa", False):
+            lat = lat * float(ctx.kappa)                  # E1 declared latency: the known slow-down
         if a == "none" and probe:
             lat = np.asarray([0.0])                       # the cheap decision has already been made
         if look:
@@ -65,9 +67,10 @@ def plan(env: SimEnv, variant: str = "full"):
         for kind, k in ks:
             if kind == "unobserved":
                 sp = np.asarray(est.target_speeds, float)
-                r_now = float(np.mean([_rho_speed(env, s, delays, M) for s in sp]))
-                r_rc = (1 - est.eps) * float(np.mean([_rho_speed(env, s, [T_RC], 0.0) for s in sp]))
-                r_late = float(np.mean([_rho_speed(env, s, delays + T_RC, M) for s in sp]))
+                t_new = env.clock + T_LOOK
+                r_now = float(np.mean([_rho_speed(env, s, delays, M, "now", t_new) for s in sp]))
+                r_rc = (1 - est.eps) * float(np.mean([_rho_speed(env, s, [T_RC], 0.0, "rc", t_new) for s in sp]))
+                r_late = float(np.mean([_rho_speed(env, s, delays + T_RC, M, "late", t_new) for s in sp]))
                 eta = est.eta_unobserved
             else:
                 if variant == "det_validity":
@@ -76,13 +79,20 @@ def plan(env: SimEnv, variant: str = "full"):
                     r_now = rho_geo_deterministic(v, delays, M)
                     r_rc = (1 - est.eps) * rho_geo_deterministic(v, [T_RC], M)
                     r_late = rho_geo_deterministic(v, delays + T_RC, M)
+                elif look:
+                    # the grasp will use the NEW view (taken at about clock + T_LOOK); frame/kind only
+                    # matter to the oracle mode
+                    t_new = env.clock + T_LOOK
+                    r_now = env.rho(k, delays, M, kind="fresh", t_fresh=t_new)
+                    r_rc = (1 - est.eps) * env.rho(k, [T_RC], M, kind="rc_fresh")
+                    r_late = env.rho(k, delays + T_RC, M, kind="fresh", t_fresh=t_new)
                 else:
-                    r_now = env.rho(k, delays, M)
+                    r_now = env.rho(k, delays, M, frame=env.f0, kind="now")
                     # A9: re-localizing a tag that came from a memory frame goes through the positional
                     # memory hand-off (A8), so the tag only survives if the object was not moved: the
                     # memory decay exp(-h M) is NOT removed by re-localization
-                    r_rc = (1 - est.eps) * env.rho(k, [T_RC], M)
-                    r_late = env.rho(k, delays + T_RC, M)
+                    r_rc = (1 - est.eps) * env.rho(k, [T_RC], M, frame=env.f0, kind="rc")
+                    r_late = env.rho(k, delays + T_RC, M, frame=env.f0, kind="late")
                 eta = env.eta(k, env.f0)
             R = eta * max(g(r_rc), psi) + (1 - eta) * max(g(r_late), psi) - lt * T_RC
             opts = [g(r_now), psi] + ([] if variant == "no_rc_planning" else [R])
@@ -112,8 +122,14 @@ def plan(env: SimEnv, variant: str = "full"):
     return choice
 
 
-def _rho_speed(env, speed, delays, M):
+def _rho_speed(env, speed, delays, M, kind="now", t_new=0.0):
     from .validity import rho_geo
+    mode = env.ctx.validity_mode
+    if mode == "none":
+        return 1.0
+    if mode == "oracle":                         # the hypothetical new candidate is resolved to the target
+        from .oracle import oracle_rho
+        return 1.0 if kind == "rc" else oracle_rho(env, None, delays, kind="fresh", t_fresh=t_new)
     est = env.ctx.est
     # hypothetical new tag whose true speed is `speed`: its own two-frame estimate will be informative,
     # so the planner uses the speed as known (prior concentrated on it)
@@ -201,11 +217,27 @@ def rule_policies():
             for t, s, l in itertools.product(*RULE_GRID.values())}
 
 
+def latency_adjust(env: SimEnv, values: dict, after_probe: bool):
+    """E1 latency, fair baselines (v8.6): when the slow-down kappa is declared, a learned policy's predicted
+    utility of intervention a is lowered by the extra expected time cost lam_t (kappa - 1) E[latency_a],
+    using the same calibration latency samples the allocator uses. The learned structure is unchanged."""
+    ctx = env.ctx
+    if not getattr(ctx, "latency_aware", False) or float(ctx.kappa) == 1.0:
+        return values
+    est = ctx.est
+    out = dict(values)
+    for a in INTERVENTIONS:
+        if a not in out or (a == "none" and after_probe):
+            continue
+        out[a] -= ctx.lam_t * (float(ctx.kappa) - 1.0) * float(np.mean(est.latency.get(a, [1.0])))
+    return out
+
+
 def p_learned_pf(env: SimEnv, learner):
     """Probe-free learned allocator: same perception features and overhead as the probe-free allocator
     (no initial model call); predicted realized utility per intervention, abstain valued as in the allocator."""
     x = env.x(probe=False)
-    values = {a: learner.predict(a, x, env) for a in INTERVENTIONS}
+    values = latency_adjust(env, {a: learner.predict(a, x, env) for a in INTERVENTIONS}, after_probe=False)
     values["abstain"] = env.ctx.est.stage1_probe_free.psi_x(x)
     choice = max(values, key=values.get)
     env.trace.append(dict(step="allocate", variant=learner.name, choice=choice,
@@ -219,7 +251,7 @@ def p_learned(env: SimEnv, learner):
     """Table or tree allocator: predicted realized utility per intervention from x."""
     env.call("none", probe=True)
     x = env.x()
-    values = {a: learner.predict(a, x, env) for a in INTERVENTIONS}
+    values = latency_adjust(env, {a: learner.predict(a, x, env) for a in INTERVENTIONS}, after_probe=True)
     values["abstain"] = env.ctx.est.stage1.psi_x(x)
     choice = max(values, key=values.get)
     env.trace.append(dict(step="allocate", variant=learner.name, choice=choice,

@@ -1,0 +1,149 @@
+# v8.6 E1-E3 full runs on seeds 80-109. Account A = Qwen, account B = InternVL (one model per account).
+config: configs/e123/A_nominal.yaml
+accounts:
+  A:
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/A_nominal.yaml
+    stages:
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/A_speed1.5.yaml
+    stages:
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/A_speed2.yaml
+    stages:
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/A_kappa1.5.yaml
+    stages:
+    - kselect
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/A_kappa2.yaml
+    stages:
+    - kselect
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/A_combined.yaml
+    stages:
+    - kselect
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/B_nominal.yaml
+    stages:
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/B_speed1.5.yaml
+    stages:
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/B_speed2.yaml
+    stages:
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/B_kappa1.5.yaml
+    stages:
+    - kselect
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/B_kappa2.yaml
+    stages:
+    - kselect
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/B_combined.yaml
+    stages:
+    - kselect
+    - confirm
+  B:
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/A_nominal.yaml
+    stages:
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/A_speed1.5.yaml
+    stages:
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/A_speed2.yaml
+    stages:
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/A_kappa1.5.yaml
+    stages:
+    - kselect
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/A_kappa2.yaml
+    stages:
+    - kselect
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/A_combined.yaml
+    stages:
+    - kselect
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/B_nominal.yaml
+    stages:
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/B_speed1.5.yaml
+    stages:
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/B_speed2.yaml
+    stages:
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/B_kappa1.5.yaml
+    stages:
+    - kselect
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/B_kappa2.yaml
+    stages:
+    - kselect
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/B_combined.yaml
+    stages:
+    - kselect
+    - confirm
+    trust_remote_code: true

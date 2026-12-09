@@ -40,7 +40,9 @@ class Ctx:
     lam_t: float = 0.01            # per second
     lam_c: float = 0.0             # per 1k tokens
     final_mode: str = "full"       # full | no_rc | raw
-    validity_mode: str = "prob"    # prob | det
+    validity_mode: str = "prob"    # prob | det | none (every tag treated as valid) | oracle (simulator truth, E3 diagnostic)
+    declare_kappa: bool = False    # E1 latency: the allocator's latency samples are scaled by kappa (declared latency)
+    latency_aware: bool = False    # E1 latency, fair baselines: learned trees subtract the extra expected latency cost
     grasp_r: float = 0.03          # validity tolerance r (ENV-B: larger objects, surface grasp points)
 
 
@@ -59,6 +61,7 @@ class Result:
     validity_log: list = field(default_factory=list)
     raw_identified: bool | None = None
     intervention: str | None = None
+    validity_eval: list = field(default_factory=list)   # v8.6 E3-A: every final-step validity prediction + truth
 
 
 def _shelf_dist(ep, xy):
@@ -77,6 +80,7 @@ class SimEnv:
         self.ep, self.ctx = ep, ctx
         self.stage1_override = stage1_override
         self.clock, self.trace, self.validity_log = 0.0, [], []
+        self._vlog_pending, self.validity_eval = [], []
         self.ledger = dict(frontend_s=DT_F, detector_s=0.0, probe_s=0.0, intervention_s=0.0, look_s=0.0,
                            rc_s=0.0, allocator_s=0.0, ktokens=0.0, calls=0, wall_s=0.0, cache_hits=0)
         self.f_prev, self.f0 = initial_frames(ep, ctx.perception, ctx.cache_dir)
@@ -167,11 +171,22 @@ class SimEnv:
         return None
 
     # ---------------------------------------------------------- validity
-    def rho(self, k, delays, memory_age, frame=None):
+    def rho(self, k, delays, memory_age, frame=None, kind="now", t_fresh=None):
+        """Predicted validity of tag k after `delays`. frame/kind/t_fresh only tell the oracle mode when the
+        question is asked (kind: now | late | rc | fresh); the prob and det estimators ignore them."""
+        mode = self.ctx.validity_mode
+        if mode == "none":
+            return 1.0
+        if mode == "oracle":
+            from .oracle import oracle_rho
+            return oracle_rho(self, k, delays, frame=frame, kind=kind, t_fresh=t_fresh)
+        return self._rho_model(k, delays, memory_age, mode)
+
+    def _rho_model(self, k, delays, memory_age, mode):
         v = self.motion[k]["v"] if k in self.motion else (0.0, 0.0)
         est = self.ctx.est
         h = est.h if est is not None else 0.0
-        if self.ctx.validity_mode == "det":
+        if mode == "det":
             return rho_geo_deterministic(v, delays, memory_age)
         prior = getattr(est, "speed_prior", None) if est is not None else None
         return rho_geo(v, self.sigma, delays, memory_age, h, r=self.ctx.grasp_r, prior=prior)
@@ -217,9 +232,9 @@ class SimEnv:
         psi = s1.psi_x(x)
         M = 60.0 if fr.memory else 0.0
         dnow = max(self.clock - max(fr.t, 0.0), 0.0)
-        r_now = self.rho(k, [dnow], M)
-        r_rc = (1 - est.eps) * self.rho(k, [T_RC], M)      # A9: rc cannot undo memory staleness
-        r_late = self.rho(k, [dnow + T_RC], M)
+        r_now = self.rho(k, [dnow], M, frame=fr, kind="now")
+        r_rc = (1 - est.eps) * self.rho(k, [T_RC], M, frame=fr, kind="rc")      # A9: rc cannot undo memory staleness
+        r_late = self.rho(k, [dnow + T_RC], M, frame=fr, kind="late")
         eta = self.eta(k, fr)
 
         def g(r):
@@ -230,11 +245,14 @@ class SimEnv:
         if mode == "full":
             opts["rc"] = u_rc
         choice = max(opts, key=opts.get)
-        rho_rc_geo = self.rho(k, [T_RC], M)
+        rho_rc_geo = self.rho(k, [T_RC], M, frame=fr, kind="rc")
         eps_star = 1.0 - (r_now / rho_rc_geo) if rho_rc_geo > 0 else 0.0     # Prop. 4 break-even
         self.trace.append(dict(step="final", choice=choice, p=round(p, 3), psi=round(psi, 3), eta=round(eta, 3),
                                r_now=round(r_now, 4), r_rc=round(r_rc, 4), eps=round(est.eps, 4),
                                eps_star=round(eps_star, 4), u={k2: round(v, 3) for k2, v in opts.items()}))
+        # E3-A: queue this decision's act-now validity question; its truth is computed only in _result,
+        # after the episode's last decision (tests/test_leakage.py)
+        self._vlog_pending.append(dict(k=k, frame=fr, dnow=dnow, M=M, choice=choice, raw_identified=raw_id))
         if choice == "abstain":
             return self._result(execute(self.ep, "abstain", None, self.clock), raw_id, intervention)
         grasp_frame, pred = fr, r_now
@@ -245,23 +263,43 @@ class SimEnv:
             rcf = rc_frame(self.ep, self.ctx.perception, cam, self.clock, fr, self.ctx.cache_dir)
             self.frames.append(rcf)
             if k in rcf.tags:
-                pred = (1 - est.eps) * self.rho(k, [0.0], M)
+                pred = (1 - est.eps) * self.rho(k, [0.0], M, frame=fr, kind="rc")
                 if g(pred) < psi:
                     return self._result(execute(self.ep, "abstain", None, self.clock), raw_id, intervention)
                 grasp_frame = rcf
             else:
-                pred = self.rho(k, [dnow + T_RC], M)
+                pred = self.rho(k, [dnow + T_RC], M, frame=fr, kind="late")
                 if g(pred) < psi:
                     return self._result(execute(self.ep, "abstain", None, self.clock), raw_id, intervention)
         res = execute(self.ep, "pick", grasp_frame.tags[k], self.clock)
         if raw_id:
-            det = rho_geo_deterministic(self.motion[k]["v"] if k in self.motion else (0, 0),
-                                        [max(self.clock - max(grasp_frame.t, 0.0), 0.0)], M if grasp_frame is fr else 0.0)
-            self.validity_log.append(dict(pred_prob=pred, pred_det=det, valid=bool(res["success"]),
-                                          moving=self.ep.target_speed > 0, scenario=self.ep.scenario))
+            self._log_executed(k, grasp_frame, fr, M, pred, res)
         return self._result(res, raw_id, intervention)
 
+    def _log_executed(self, k, grasp_frame, fr, M, pred, res):
+        """v8.5 validity log of executed correct picks (H4); logging only, after the episode's last decision."""
+        det = rho_geo_deterministic(self.motion[k]["v"] if k in self.motion else (0, 0),
+                                    [max(self.clock - max(grasp_frame.t, 0.0), 0.0)], M if grasp_frame is fr else 0.0)
+        self.validity_log.append(dict(pred_prob=pred, pred_det=det, valid=bool(res["success"]),
+                                      moving=self.ep.target_speed > 0, scenario=self.ep.scenario))
+
+    def _log_validity(self):
+        """E3-A (post-decision only): for each final-step validity question, the probabilistic and
+        deterministic predictions and the simulator truth. Runs when the episode's result is formed, after
+        every decision; writes only validity_eval, which no policy reads."""
+        from .oracle import tag_validity
+        for q in self._vlog_pending:
+            k, fr, dnow, M = q["k"], q["frame"], q["dnow"], q["M"]
+            self.validity_eval.append(dict(
+                question="act_now", pred_prob=float(self._rho_model(k, [dnow], M, "prob")),
+                pred_det=float(self._rho_model(k, [dnow], M, "det")),
+                truth=float(tag_validity(self.ep, fr, k, [dnow])), memory=bool(fr.memory),
+                moving=bool(self.ep.target_speed > 0), scenario=self.ep.scenario, choice=q["choice"],
+                raw_identified=q["raw_identified"], validity_mode=self.ctx.validity_mode))
+        self._vlog_pending = []
+
     def _result(self, res, raw_id, intervention) -> Result:
+        self._log_validity()
         lw, lt, lc = self.ctx.lam_w, self.ctx.lam_t, self.ctx.lam_c
         total_t = self.clock + DT_F
         G = res["success"] and not res["abstained"]
@@ -269,4 +307,4 @@ class SimEnv:
         u = float(G) + float(Ap) - lw * float(res["wrong_action"]) - lt * total_t - lc * self.ledger["ktokens"]
         return Result(res["success"], res["wrong_action"], res["abstained"], res["outcome"], total_t,
                       self.ledger["ktokens"], self.ledger["calls"], u, dict(self.ledger), self.trace,
-                      self.validity_log, raw_id, intervention)
+                      self.validity_log, raw_id, intervention, list(self.validity_eval))

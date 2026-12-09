@@ -1,0 +1,36 @@
+{
+ "envs": {
+  "A": "results/final",
+  "B": "results/envb2"
+ },
+ "sha256": {
+  "A/internvl35-8b/estimators.pkl": "3ba26d6cfb2518988bc208f55f27123cabec7d4856691168223202b1f1af4cca",
+  "A/internvl35-8b/learned_allocators.pkl": "1fe0ed41f0f77235d7e3f3ed230c42143f86066203d548855f5f00889cac88f2",
+  "A/internvl35-8b/learned_pf.pkl": "064a4835cf9520c67cac4621ee9e90796bbf601b5b1daff362986fbb10f1340c",
+  "A/internvl35-8b/selection.json": "4ff065443a75466a7a42a41f4f0d1bba46e74efb76f9732431d1e479c45b06b3",
+  "A/internvl35-8b/selection_rule.json": "158c4a9c9984cdf398fbf5757929c7f3d45f1a2fdef01ab387bf2a9ac55a1d5f",
+  "A/latency_model.json": "a39840fd0faa5e8e532c0968eaea180a6424d592dc3e3fb6e0a4288c053a4eb6",
+  "A/qwen3vl8b/estimators.pkl": "3bf90d685b9b73759f1450135146bf06554876548e4973f08477227921400fc9",
+  "A/qwen3vl8b/learned_allocators.pkl": "ebd32a303dbbd740da3ae46d381e5db1e1f685f041991d727d181b3b08abe50d",
+  "A/qwen3vl8b/learned_pf.pkl": "e331ad679d5e441be251d6e9adb40240f6c2e22705fbadcc85abd69cff7bbf72",
+  "A/qwen3vl8b/selection.json": "8338814a209895c8f17f2375052f77d6992eb92aaf00e5485e30f2ee2b990805",
+  "A/qwen3vl8b/selection_rule.json": "bda0deb01b57797c6c9b4307b86c9b81364ac484e682249bedb9fd5598184dd6",
+  "A/serve_info_internvl35-8b.json": "cdeb15d210abeb7ff3f2ba48361693e2eec6841b59ffe9e3f1732a49218d987e",
+  "A/serve_info_qwen3vl8b.json": "b33afe92568a59aa0779b85f87f68530be0b04011d586183d180e0e8ed2da2d6",
+  "B/internvl35-8b/estimators.pkl": "49bac658309123137521eed210ac5252414c099eb569b83a1885be67c220e3af",
+  "B/internvl35-8b/learned_allocators.pkl": "4f9bf7bde8aea3e78998cabfb009607dee6d97c22319e81c5d136b452b184b46",
+  "B/internvl35-8b/learned_pf.pkl": "2465f5c31b09c9439dea8cb41e2ad625cad20d00e795967eede814a72b72b418",
+  "B/internvl35-8b/selection.json": "bfcd8db212dccbd5f76279e113159a9a4574f63768f0a94e181dab2781a8bc47",
+  "B/internvl35-8b/selection_rule.json": "56b6fbd94d1cc864f06d8da46397bd9ffaeac4759db26f854dea941399fff3a9",
+  "B/latency_model.json": "a39840fd0faa5e8e532c0968eaea180a6424d592dc3e3fb6e0a4288c053a4eb6",
+  "B/qwen3vl8b/estimators.pkl": "da964e7a9ad6e0868953fdc8790bc46eef266bb80715741d8339b459c6e82bf8",
+  "B/qwen3vl8b/learned_allocators.pkl": "1a9bf3e30edcb9ec4652ef4c89a09c0a4900d5f61344271de27288abd681c405",
+  "B/qwen3vl8b/learned_pf.pkl": "2fa81d3c0b941b7dba1d56725757fa034b5ba010d9186577a4c07c83766c3bd1",
+  "B/qwen3vl8b/selection.json": "f80031242996c7f2502c4032b54f805ac12e867f0cd09ef74da9ade09c94d012",
+  "B/qwen3vl8b/selection_rule.json": "af153b494ad1f86a347b8fc531c2324b068277489ffe9c1f1dc020702d1b9755",
+  "B/serve_info_internvl35-8b.json": "ace73c1790e194756c0626ec23d78f01c5f896a27a90a018457695ad74b1ae19",
+  "B/serve_info_qwen3vl8b.json": "4f9411193a494cb781ffd82a157bd92c5792fd958bb3e29eaa89db51940f6660"
+ },
+ "source_commit": "d57367b6b0702b4d44af175164eb36ffbf41604d",
+ "version": "v8.5 frozen artifacts for v8.6 E1-E3"
+}

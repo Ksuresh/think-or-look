@@ -395,14 +395,15 @@ GENERATORS_B = {"B1": b1, "B2": b2, "B3": b3, "B4": b4, "B5": b5, "B9": b9}
 BELT_SPEEDS_B = {"B5": (0.01, 0.02, 0.03, 0.04), "B9": (0.01, 0.015, 0.02)}
 
 
-def make_episode_b(scenario: str, seed: int):
+def make_episode_b(scenario: str, seed: int, speed_scale: float = 1.0):
     from .scenarios import Episode
     rng = random.Random(f"envb:{scenario}:{seed}")
     kw = {}
     if scenario in BELT_SPEEDS_B:
-        kw["speed"] = BELT_SPEEDS_B[scenario][seed % len(BELT_SPEEDS_B[scenario])]
+        kw["speed"] = BELT_SPEEDS_B[scenario][seed % len(BELT_SPEEDS_B[scenario])] * float(speed_scale)
     out = GENERATORS_B[scenario](rng, seed, **kw)
     ep = Episode(scenario=scenario, seed=seed, **out)
+    ep.speed_scale = float(speed_scale) if scenario in BELT_SPEEDS_B else 1.0
     t = next(o for o in ep.spec.objects if o.oid == ep.target)
     ep.phrase = t.cat
     ep.target_speed = float(np.linalg.norm(t.vel))

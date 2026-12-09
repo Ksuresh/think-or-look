@@ -1,0 +1,289 @@
+"""Pre-registered analysis of E1-E3 (protocol/E1-E3_ANALYSIS_PROTOCOL.md). Committed before any result on
+seeds 80-109 exists; run once, after all runs.
+
+    python scripts/e123_analysis.py --A results/e123_A --B results/e123_B --out results/e123_analysis
+
+Unit: the episode (environment, family, seed). Policies are compared on the same episode; the two models'
+paired differences are averaged within an episode (one value per episode). Primary tests are PER
+ENVIRONMENT. The pooled result weights the two environments equally, (Delta_A + Delta_B) / 2, and is
+supplementary only (interval, no test, no claim). One-sided tests at alpha 0.025 (two-sided at 0.05 where
+stated); Holm within each family listed in FAMILIES; the families are disjoint.
+"""
+import argparse
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+ROOT = Path(__file__).resolve().parents[1]
+MODELS = ["qwen3vl8b", "internvl35-8b"]
+FROZEN = {"A": ROOT / "results" / "final", "B": ROOT / "results" / "envb2"}
+PF = "allocator_probe_free"
+MARGIN, MARGIN2, ALPHA, MISSING_MAX = 0.10, 0.05, 0.025, 0.05
+SHIFTS = ["speed1.5", "speed2", "kappa1.5", "kappa2"]
+ENVS = ["A", "B"]
+
+
+# ------------------------------------------------------------------ data
+def load(dirs):
+    rows = []
+    for env, d in dirs.items():
+        for m in MODELS:
+            for p in sorted((Path(d) / m).glob("confirm_*.jsonl")):
+                if p.name.endswith("_meta.json"):
+                    continue
+                for l in open(p):
+                    r = json.loads(l)
+                    r["env"] = env
+                    rows.append(r)
+    return pd.DataFrame(rows)
+
+
+def comparator(env, model, cond, role, dirs):
+    """Policy name in the confirm log that plays `role` for this model and condition."""
+    sel = json.loads((FROZEN[env] / model / "selection.json").read_text())
+    kappa = cond.startswith("kappa") or cond == "combined"
+    ks = None
+    if kappa:
+        p = Path(dirs[env]) / model / f"selection_kappa_{cond}.json"
+        ks = json.loads(p.read_text()) if p.exists() else None
+    return {"best_fixed": sel["best_fixed"],
+            "best_fixed_lat": ks["best_fixed"] if ks else sel["best_fixed"],
+            "tree": "allocator_tree", "tree_lat": "allocator_tree_lat" if kappa else "allocator_tree",
+            "tree_pf": "allocator_tree_pf", "tree_pf_lat": "allocator_tree_pf_lat" if kappa else "allocator_tree_pf",
+            "rule": "rule", "rule_lat": "rule_kappa" if kappa else "rule",
+            "budget": "budget_matched_escalation", "undeclared": "allocator_probe_free_undeclared",
+            "none": "pf_validity_none", "det": "pf_validity_det", "oracle": "pf_validity_oracle"}[role]
+
+
+def paired(df, env, cond, a_role, b_role, dirs, a_policy=PF):
+    """Per-episode difference a - b, averaged over models within the episode (complete pairs only)."""
+    per_model = []
+    for m in MODELS:
+        g = df[(df.env == env) & (df.condition == cond) & (df.model == m)]
+        if g.empty:
+            continue
+        a = g[g.policy == (a_policy if a_role is None else comparator(env, m, cond, a_role, dirs))].set_index("key").utility
+        b = g[g.policy == comparator(env, m, cond, b_role, dirs)].set_index("key").utility
+        per_model.append((a - b).dropna().rename(m))
+    if not per_model:
+        return pd.Series(dtype=float), {}
+    wide = pd.concat(per_model, axis=1)
+    return wide.mean(axis=1, skipna=False).dropna(), {m: wide[m].dropna() for m in wide}
+
+
+def summ(d, margin=None, sided="greater"):
+    d = np.asarray(d, float)
+    n = len(d)
+    if n < 2:
+        return dict(n=n, mean=float(np.mean(d)) if n else None, ci95=None, p=None)
+    m, sd = float(d.mean()), float(d.std(ddof=1))
+    se = sd / math.sqrt(n)
+    tq = stats.t.ppf(0.975, n - 1)
+    out = dict(n=n, mean=m, ci95=[m - tq * se, m + tq * se], d_z=m / sd if sd > 0 else None)
+    shift = margin if margin is not None else 0.0
+    if sided == "two":
+        out["p"] = float(stats.ttest_1samp(d, 0.0).pvalue)
+    else:
+        out["p"] = float(stats.ttest_1samp(d + shift, 0.0, alternative="greater").pvalue)
+    rng = np.random.default_rng(0)
+    bs = d[rng.integers(0, n, size=(10000, n))].mean(axis=1)
+    out["boot95"] = [float(np.percentile(bs, 2.5)), float(np.percentile(bs, 97.5))]
+    return out
+
+
+def pooled_equal_env(res_a, res_b):
+    """Supplementary: (Delta_A + Delta_B) / 2 with SE 0.5 * sqrt(SE_A^2 + SE_B^2). Interval only."""
+    if not res_a.get("ci95") or not res_b.get("ci95"):
+        return None
+    se = lambda r: (r["ci95"][1] - r["ci95"][0]) / (2 * stats.t.ppf(0.975, r["n"] - 1))
+    m = 0.5 * (res_a["mean"] + res_b["mean"])
+    s = 0.5 * math.sqrt(se(res_a) ** 2 + se(res_b) ** 2)
+    return dict(mean=m, ci95=[m - 1.96 * s, m + 1.96 * s], weighting="equal per environment")
+
+
+def holm(tests, alpha):
+    """tests: dict name -> p. Returns name -> (p_adj, reject)."""
+    items = sorted(((p if p is not None else 1.0), k) for k, p in tests.items())
+    m, out, prev = len(items), {}, 0.0
+    for i, (p, k) in enumerate(items):
+        adj = min(1.0, max(prev, (m - i) * p))
+        prev = adj
+        out[k] = (adj, adj < alpha)
+    return out
+
+
+# ------------------------------------------------------------------ families
+def families(df, dirs):
+    """Every confirmatory test, by family. Returns {family: {test name: result dict}}."""
+    F = {"F1_E2_primary": {}, "F2_E2_secondary": {}, "F3_E1_primary": {}, "F4_E1_secondary": {}, "F5_E3": {}}
+    for env in ENVS:
+        d, pm = paired(df, env, "nominal", None, "best_fixed", dirs)
+        F["F1_E2_primary"][f"{env}: NI 0.10 vs best fixed"] = dict(summ(d, MARGIN), per_model={k: summ(v, MARGIN) for k, v in pm.items()})
+        F["F2_E2_secondary"][f"{env}: NI 0.05 vs best fixed"] = summ(d, MARGIN2)
+        for role in ("best_fixed", "rule", "tree_pf", "tree", "budget"):
+            d, pm = paired(df, env, "nominal", None, role, dirs)
+            F["F2_E2_secondary"][f"{env}: superiority vs {role}"] = dict(summ(d), per_model={k: summ(v) for k, v in pm.items()})
+        for cond in SHIFTS:
+            lat = cond.startswith("kappa")
+            for role in (("best_fixed_lat", "tree_pf_lat") if lat else ("best_fixed", "tree_pf")):
+                d, pm = paired(df, env, cond, None, role, dirs)
+                F["F3_E1_primary"][f"{env}: {cond} vs {role}"] = dict(summ(d), per_model={k: summ(v) for k, v in pm.items()})
+            for role in (("tree_lat", "rule_lat") if lat else ("tree", "rule")):
+                d, _ = paired(df, env, cond, None, role, dirs)
+                F["F4_E1_secondary"][f"{env}: {cond} vs {role}"] = summ(d)
+            if lat:
+                for role in ("best_fixed", "tree_pf"):
+                    d, _ = paired(df, env, cond, None, role, dirs, a_policy=comparator(env, MODELS[0], cond, "undeclared", dirs))
+                    F["F4_E1_secondary"][f"{env}: {cond} undeclared allocator vs {role} (both uninformed)"] = summ(d)
+                    d, _ = paired(df, env, cond, None, role, dirs)
+                    F["F4_E1_secondary"][f"{env}: {cond} declared allocator vs unadjusted {role} (information-conditioned)"] = summ(d)
+        for role in ("best_fixed_lat", "tree_pf_lat"):
+            d, _ = paired(df, env, "combined", None, role, dirs)
+            F["F4_E1_secondary"][f"{env}: combined vs {role}"] = summ(d)
+        F["F5_E3"][f"{env}: Brier prob minus det (two-sided)"] = summ(brier_diff(df, env), sided="two")
+        d, _ = paired(df, env, "nominal", None, "none", dirs)
+        F["F5_E3"][f"{env}: utility prob vs validity removed"] = summ(d)
+        d, _ = paired(df, env, "nominal", None, "det", dirs)
+        F["F5_E3"][f"{env}: utility prob vs det (two-sided)"] = summ(d, sided="two")
+    alpha = {"F1_E2_primary": ALPHA, "F2_E2_secondary": ALPHA, "F3_E1_primary": ALPHA,
+             "F4_E1_secondary": ALPHA, "F5_E3": None}
+    for fam, tests in F.items():
+        if fam == "F1_E2_primary":                       # intersection-union: each at alpha, no adjustment
+            for r in tests.values():
+                r["reject"] = r.get("p") is not None and r["p"] < ALPHA
+            continue
+        a = alpha[fam]
+        ps = {}
+        for k, r in tests.items():
+            two = "two-sided" in k
+            ps[k] = r.get("p")
+            r["alpha"] = 0.05 if two else ALPHA
+        # mixed one- and two-sided tests in F5: Holm on p / alpha-ratio (two-sided at 0.05, one-sided at 0.025)
+        scaled = {k: (p / (tests[k]["alpha"] / ALPHA) if p is not None else None) for k, p in ps.items()}
+        for k, (padj, rej) in holm(scaled, ALPHA).items():
+            tests[k]["p_holm"], tests[k]["reject"] = padj, bool(rej)
+    return F
+
+
+def brier_diff(df, env):
+    """Per-episode Brier(prob) - Brier(det) of the primary allocator's final-step validity questions,
+    averaged over models within an episode."""
+    rows = []
+    g = df[(df.env == env) & (df.condition == "nominal") & (df.policy == PF)]
+    for _, r in g.iterrows():
+        ev = r["validity_eval"] or []
+        if not ev:
+            continue
+        bp = np.mean([(v["pred_prob"] - v["truth"]) ** 2 for v in ev])
+        bd = np.mean([(min(max(v["pred_det"], 0.0), 1.0) - v["truth"]) ** 2 for v in ev])
+        rows.append((r["key"], r["model"], bp - bd))
+    if not rows:
+        return pd.Series(dtype=float)
+    return pd.DataFrame(rows, columns=["key", "model", "d"]).groupby("key").d.mean()
+
+
+def estimator_metrics(df):
+    """E3-A descriptive: Brier, log loss, ECE (10 bins), AUROC of each estimator, overall and by stratum."""
+    from sklearn.metrics import roc_auc_score
+    out = {}
+    for env in ENVS:
+        g = df[(df.env == env) & (df.condition == "nominal") & (df.policy == PF)]
+        ev = pd.DataFrame([dict(v, model=r["model"]) for _, r in g.iterrows() for v in (r["validity_eval"] or [])])
+        if ev.empty:
+            continue
+        for stratum, s in (("all", ev), ("moving", ev[ev.moving]), ("memory", ev[ev.memory])):
+            if s.empty:
+                continue
+            res = {}
+            for col in ("pred_prob", "pred_det"):
+                p = s[col].clip(1e-4, 1 - 1e-4).values
+                y = s.truth.values
+                bins = np.minimum((p * 10).astype(int), 9)
+                ece = sum(abs(p[bins == b].mean() - y[bins == b].mean()) * (bins == b).mean() for b in range(10) if (bins == b).any())
+                res[col] = dict(n=len(s), brier=float(np.mean((p - y) ** 2)),
+                                logloss=float(-np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))), ece=float(ece),
+                                auroc=float(roc_auc_score(y, p)) if len(set(y)) > 1 else None)
+            out[f"{env}/{stratum}"] = res
+    return out
+
+
+def describe(df, dirs):
+    """Per condition, environment, model and policy: utility, success, wrong, abstention, time, choices."""
+    g = df.groupby(["env", "condition", "model", "policy"])
+    t = g.agg(n=("utility", "size"), utility=("utility", "mean"), success=("success", "mean"),
+              wrong=("wrong", "mean"), abstained=("abstained", "mean"), time=("decision_time", "mean")).reset_index()
+    choices = df.groupby(["env", "condition", "model", "policy"]).intervention.value_counts(normalize=True)
+    return t, choices
+
+
+def completeness(df, cfg_dir):
+    """Missing episodes per condition and model against the configured design; > 5% marks it incomplete."""
+    out = {}
+    for (env, cond, m), g in df.groupby(["env", "condition", "model"]):
+        expected = g.base_key.nunique()
+        for pol, gp in g.groupby("policy"):
+            frac = 1 - gp.key.nunique() / max(expected, 1)
+            if frac > 0:
+                out.setdefault(f"{env}/{cond}/{m}", {})[pol] = round(frac, 4)
+    incomplete = [k for k, v in out.items() if max(v.values()) > MISSING_MAX]
+    return dict(missing_fraction=out, incomplete=incomplete)
+
+
+def claims(F):
+    """Which scientific claims the verdicts license (protocol, 'Claims and the tests they need')."""
+    c = {}
+    for env in ENVS:
+        c[f"{env}: non-inferior to best fixed (0.10)"] = F["F1_E2_primary"][f"{env}: NI 0.10 vs best fixed"]["reject"]
+        for cond in SHIFTS:
+            roles = ("best_fixed_lat", "tree_pf_lat") if cond.startswith("kappa") else ("best_fixed", "tree_pf")
+            ok = all(F["F3_E1_primary"][f"{env}: {cond} vs {r}"].get("reject") for r in roles)
+            label = " (information-matched baselines)" if cond.startswith("kappa") else ""
+            c[f"{env}: advantage under {cond}{label}"] = bool(ok)
+        c[f"{env}: accounting for validity improves decisions"] = bool(F["F5_E3"][f"{env}: utility prob vs validity removed"].get("reject"))
+        c[f"{env}: probabilistic validity better than deterministic"] = bool(
+            (F["F5_E3"][f"{env}: Brier prob minus det (two-sided)"].get("reject") and F["F5_E3"][f"{env}: Brier prob minus det (two-sided)"]["mean"] < 0)
+            or (F["F5_E3"][f"{env}: utility prob vs det (two-sided)"].get("reject") and F["F5_E3"][f"{env}: utility prob vs det (two-sided)"]["mean"] > 0))
+    c["both environments: non-inferior"] = c["A: non-inferior to best fixed (0.10)"] and c["B: non-inferior to best fixed (0.10)"]
+    disagree = [k.split(": ", 1)[1] for k in c if k.startswith("A: ") and c[k] != c.get("B: " + k.split(": ", 1)[1])]
+    return dict(claims=c, environments_disagree_on=disagree)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--A", required=True)
+    ap.add_argument("--B", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--frozen-A", default=str(FROZEN["A"]))
+    ap.add_argument("--frozen-B", default=str(FROZEN["B"]))
+    ap.add_argument("--models", nargs="+", default=MODELS)
+    a = ap.parse_args()
+    FROZEN.update(A=Path(a.frozen_A), B=Path(a.frozen_B))
+    MODELS[:] = a.models
+    dirs = {"A": a.A, "B": a.B}
+    df = load(dirs)
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    F = families(df, dirs)
+    supp = {}
+    for fam in ("F1_E2_primary", "F3_E1_primary", "F5_E3"):
+        for k in F[fam]:
+            if k.startswith("A: "):
+                kb = "B: " + k[3:]
+                if kb in F[fam]:
+                    supp[k[3:]] = pooled_equal_env(F[fam][k], F[fam][kb])
+    t, ch = describe(df, dirs)
+    t.to_csv(out / "describe.csv", index=False)
+    ch.rename("share").reset_index().to_csv(out / "choices.csv", index=False)
+    res = dict(families=F, pooled_supplementary=supp, estimator_metrics=estimator_metrics(df),
+               completeness=completeness(df, None), counts={f: len(v) for f, v in F.items()}, **claims(F))
+    (out / "e123_results.json").write_text(json.dumps(res, indent=1, default=float))
+    print(json.dumps(dict(counts=res["counts"], claims=res["claims"], disagree=res["environments_disagree_on"],
+                          incomplete=res["completeness"]["incomplete"]), indent=1))
+
+
+if __name__ == "__main__":
+    main()

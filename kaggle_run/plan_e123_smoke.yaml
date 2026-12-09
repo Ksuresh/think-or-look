@@ -1,0 +1,149 @@
+# v8.6 E1-E3 SMOKE (seeds 110-112, never analysed)
+config: configs/e123/smoke_A_nominal.yaml
+accounts:
+  A:
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/smoke_A_nominal.yaml
+    stages:
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/smoke_A_speed1.5.yaml
+    stages:
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/smoke_A_speed2.yaml
+    stages:
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/smoke_A_kappa1.5.yaml
+    stages:
+    - kselect
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/smoke_A_kappa2.yaml
+    stages:
+    - kselect
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/smoke_A_combined.yaml
+    stages:
+    - kselect
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/smoke_B_nominal.yaml
+    stages:
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/smoke_B_speed1.5.yaml
+    stages:
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/smoke_B_speed2.yaml
+    stages:
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/smoke_B_kappa1.5.yaml
+    stages:
+    - kselect
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/smoke_B_kappa2.yaml
+    stages:
+    - kselect
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e123/smoke_B_combined.yaml
+    stages:
+    - kselect
+    - confirm
+  B:
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/smoke_A_nominal.yaml
+    stages:
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/smoke_A_speed1.5.yaml
+    stages:
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/smoke_A_speed2.yaml
+    stages:
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/smoke_A_kappa1.5.yaml
+    stages:
+    - kselect
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/smoke_A_kappa2.yaml
+    stages:
+    - kselect
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/smoke_A_combined.yaml
+    stages:
+    - kselect
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/smoke_B_nominal.yaml
+    stages:
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/smoke_B_speed1.5.yaml
+    stages:
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/smoke_B_speed2.yaml
+    stages:
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/smoke_B_kappa1.5.yaml
+    stages:
+    - kselect
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/smoke_B_kappa2.yaml
+    stages:
+    - kselect
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e123/smoke_B_combined.yaml
+    stages:
+    - kselect
+    - confirm
+    trust_remote_code: true
