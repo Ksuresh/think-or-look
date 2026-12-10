@@ -99,3 +99,27 @@ def test_unreachable_target_is_task_failure_not_time_penalty():
     ab_ep = next(e for e in (make_episode("S6", s) for s in range(110, 140)) if e.correct_action == "abstain")
     ca = u(execute(ab_ep, "abstain", None, t))
     assert ca.success and ca.abstained and ca.outcome == "correct_abstain"      # distinct from task success
+
+
+@pytest.mark.parametrize("fam", SCENARIO_ORDER + ENVB_FAMILIES)
+def test_lands_many_equals_lands_on(fam):
+    """v8.6.3: the vectorised oracle landing check returns exactly the per-time result, for every object as the
+    tagged one, grasps at every object's position (and jittered near tolerance boundaries), many times."""
+    from tol.oracle import lands_many, lands_on
+    rng = np.random.default_rng(7)
+    ts = np.concatenate([np.linspace(0, 40, 81), rng.uniform(0, 40, 40)])
+    n = 0
+    for seed in range(110, 116):
+        for speed in (1.0, 2.0):
+            ep = make_episode(fam, seed, speed_scale=speed)
+            for o in ep.spec.objects:
+                for q in ep.spec.objects:
+                    for t_anchor in (0.0, 3.0):
+                        base = np.asarray(q.xy_at(t_anchor), float)
+                        for jit in (np.zeros(2), rng.normal(0, 0.01, 2), rng.normal(0, 0.03, 2)):
+                            xy = base + jit
+                            fast = lands_many(ep, o, xy, ts)
+                            slow = np.array([lands_on(ep, o, xy, float(t)) for t in ts])
+                            assert np.array_equal(fast, slow), (fam, seed, o.oid, q.oid)
+                            n += 1
+    assert n > 0

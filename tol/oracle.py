@@ -40,6 +40,44 @@ def lands_on(ep, o, xy, t) -> bool:
     return near is o and dist <= grasp_tolerance(o) and in_workspace(ep, o, t)
 
 
+def _scene_arrays(ep):
+    """Per-episode constants for lands_many (cached on the episode object; the scene never changes)."""
+    c = getattr(ep, "_oracle_arrays", None)
+    if c is None:
+        objs = list(ep.spec.objects)
+        base = np.array([np.asarray(q.moved_to if q.moved_to is not None else q.pos, float) for q in objs])
+        vel = np.array([np.asarray(q.vel, float) for q in objs])
+        hr = np.array([hit_radius(q) for q in objs])
+        if getattr(ep.spec, "env", "A") == "B":
+            from .envb import TABLE_HALF_B as half_xy
+        else:
+            from .scenes import TABLE_HALF as half_xy
+        c = dict(objs=objs, base=base, vel=vel, hr=hr, half=np.asarray(half_xy, float))
+        ep._oracle_arrays = c
+    return c
+
+
+def lands_many(ep, o, xy, ts) -> np.ndarray:
+    """v8.6.3 performance: lands_on(ep, o, xy, t) for every t in ts in one array operation. Same rule and
+    same arithmetic as lands_on (positions base + t*vel; first object wins ties), so the result is identical
+    element for element (tests/test_v861.py::test_lands_many_equals_lands_on)."""
+    c = _scene_arrays(ep)
+    ts = np.atleast_1d(np.asarray(ts, float))
+    xy = np.asarray(xy, float)
+    pos = c["base"][None, :, :] + ts[:, None, None] * c["vel"][None, :, :]        # (T, n_obj, 2)
+    d = pos - xy[None, None, :]
+    dist = np.sqrt(d[..., 0] * d[..., 0] + d[..., 1] * d[..., 1])
+    hit = dist < c["hr"][None, :]
+    masked = np.where(hit, dist, np.inf)
+    near = np.argmin(masked, axis=1)
+    any_hit = hit.any(axis=1)
+    i = next(j for j, q in enumerate(c["objs"]) if q is o)
+    h = o.foot if hasattr(o, "foot") else o.width() / 2
+    ox, oy = pos[:, i, 0], pos[:, i, 1]
+    in_ws = (np.abs(ox) <= c["half"][0] - h) & (np.abs(oy) <= c["half"][1] - h)
+    return any_hit & (near == i) & (dist[:, i] <= grasp_tolerance(o)) & in_ws
+
+
 def tag_validity(ep, frame, k, delays) -> float:
     """Fraction of the grasp times max(frame.t, 0) + d, d in delays, at which tag k of frame is still valid:
     a grasp at the position the tag reports lands on the object the tag denotes (lands_on)."""
@@ -50,7 +88,7 @@ def tag_validity(ep, frame, k, delays) -> float:
         return 0.0
     anchor = np.asarray(frame.tags[k], float)
     t0 = max(float(frame.t), 0.0)
-    return float(np.mean([lands_on(ep, o, anchor, t0 + float(d)) for d in np.atleast_1d(delays)]))
+    return float(np.mean(lands_many(ep, o, anchor, t0 + np.atleast_1d(np.asarray(delays, float)))))
 
 
 def fresh_validity(ep, oid, t_frame, delays) -> float:
@@ -60,7 +98,7 @@ def fresh_validity(ep, oid, t_frame, delays) -> float:
     if o is None:
         return 0.0
     anchor = o.xy_at(float(t_frame))
-    return float(np.mean([lands_on(ep, o, anchor, float(t_frame) + float(d)) for d in np.atleast_1d(delays)]))
+    return float(np.mean(lands_many(ep, o, anchor, float(t_frame) + np.atleast_1d(np.asarray(delays, float)))))
 
 
 def target_graspable(ep, t) -> bool | None:

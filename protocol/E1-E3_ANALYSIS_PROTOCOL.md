@@ -188,3 +188,13 @@ This is a correction to the eligibility and reporting rule only. No allocator, e
    - A pick at a stale position after the target has moved is a task failure with the penalty (`miss`).
    - Abstaining on a pick episode is a task failure without the penalty (`unneeded_abstain`, utility −λ_t·t).
    - Only a correct abstention on an abstain episode earns credit, and it is reported separately from task success.
+
+---
+
+# Infrastructure change v8.6.3 (10 Dec 2026, after the Qwen smoke test, before any run on seeds 80–109)
+**Performance only; outputs identical.** The Qwen smoke test showed that 73–89% of session time in the conditions with E3 variants went to `pf_validity_oracle`, a policy that makes no model calls. The cause was the oracle's landing check: it ran one Python loop per candidate time, roughly 8,000 calls of 520 delays each per plan, and that CPU-bound work held the GIL against the other worker threads. `tol.oracle.lands_many` computes the same rule for all times in one array operation.
+- **Exact equality:** `tests/test_v861.py::test_lands_many_equals_lands_on` compares the old and new checks in every family, at speed ×1 and ×2, for every object as the tagged object, with grasps at and near every object (jittered across tolerance boundaries) at 121 times.
+- **Identical outputs:** a mock nominal run with E3 variants, using the old and the new code, gives identical rows (utility, outcome, decision time, evidence, final choice, validity logs).
+- **Speed:** each call is 45× faster.
+- **Runtime:** the Qwen full-run projection drops from 35.7 h to about 8.4 h, before server start-up and retries.
+- **Tests:** 210 pass; frozen hashes unchanged.
