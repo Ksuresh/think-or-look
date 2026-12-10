@@ -1,5 +1,6 @@
 """v8.6.1 (reviewer clarifications before the E1-E3 smoke test): executor workspace, oracle = executor truth."""
 import numpy as np
+from pathlib import Path
 import pytest
 
 from tol.envb import ENVB_FAMILIES
@@ -123,3 +124,36 @@ def test_lands_many_equals_lands_on(fam):
                             assert np.array_equal(fast, slow), (fam, seed, o.oid, q.oid)
                             n += 1
     assert n > 0
+
+
+
+def test_simulated_clock_independent_of_detector_wall_time(tmp_path, monkeypatch):
+    """v8.6.4: with the fixed detector latency, the measured detector wall time (machine load) cannot change the
+    simulated clock, any decision or any outcome, for every confirm policy (incl. E3 variants). Model-call
+    latency already comes from the fitted latency model."""
+    import sys
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_e123 import _cond_cfg, _frozen_mock, _manifest
+    import tol.env as envmod
+    from tol import pipeline as P
+    from tol.env import SimEnv
+    base = _frozen_mock(tmp_path, "A")
+    man = _manifest(tmp_path, "A", base["out"])
+    _, cfg = _cond_cfg(tmp_path, "A", "nominal", base, man)
+    cfg = dict(cfg, detector_latency_s=0.247)
+    real = envmod.tag_scores
+    runs = {}
+    for wall in (0.05, 25.0):
+        monkeypatch.setattr(envmod, "tag_scores", lambda d, ep, fr, ph, _w=wall: (real(d, ep, fr, ph)[0], _w))
+        ctx = P.build_ctx(cfg, "mockA", P.perturbed(cfg), final_mode="full")
+        pols = P.confirm_policies(cfg, "mockA", ctx)
+        res = {}
+        for f in ("S3", "S5", "S9"):
+            ep = make_episode(f, 111)
+            for name, (fn, c) in pols.items():
+                r = fn(SimEnv(ep, c))
+                assert r.ledger["detector_s"] == 0.247 and r.ledger["detector_wall_s"] == wall
+                res[(f, name)] = (r.utility, r.decision_time, r.outcome, r.intervention,
+                                  [s.get("intervention", "look") for s in r.trace if s.get("step") in ("call", "look")])
+        runs[wall] = res
+    assert runs[0.05] == runs[25.0]

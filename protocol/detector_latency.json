@@ -1,0 +1,16 @@
+{
+ "A": {
+  "detector_latency_s": 0.247,
+  "n_episodes": 1040,
+  "source": "results/final/<model>/policies_validation.jsonl + policies_test.jsonl (v8.5, frozen), median of per-episode detector_s, both models",
+  "p10": 0.226,
+  "p90": 1.242
+ },
+ "B": {
+  "detector_latency_s": 0.267,
+  "n_episodes": 480,
+  "source": "results/envb2/<model>/policies_validation.jsonl + policies_test.jsonl (v8.5, frozen), median of per-episode detector_s, both models",
+  "p10": 0.235,
+  "p90": 0.687
+ }
+}

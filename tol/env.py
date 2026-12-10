@@ -41,6 +41,7 @@ class Ctx:
     lam_c: float = 0.0             # per 1k tokens
     final_mode: str = "full"       # full | no_rc | raw
     validity_mode: str = "prob"    # prob | det | none (every tag treated as valid) | oracle (simulator truth, E3 diagnostic)
+    detector_latency_s: float | None = None  # v8.6.4: fixed simulated detector latency (None = measured wall time)
     final_validity_mode: str | None = None  # v8.6.1 E3 decomposition: validity mode of the final-action step only
                                             # (None = same as validity_mode); planning keeps validity_mode
     declare_kappa: bool = False    # E1 latency: the allocator's latency samples are scaled by kappa (declared latency)
@@ -96,8 +97,13 @@ class SimEnv:
         scores, secs = tag_scores(ctx.detector, ep, self.f0, ep.phrase)
         self.det_scores = scores
         self.candidates = candidate_set(scores, ctx.det_threshold)
-        self.clock += secs
-        self.ledger["detector_s"] = secs
+        # v8.6.4: the simulated clock must not depend on machine load. Model-call latency already comes from the
+        # fitted latency model; the detector's measured wall time (load-dependent) is replaced by a fixed value,
+        # the v8.5 median (protocol/detector_latency.json). The measured time is kept for disclosure only.
+        used = float(ctx.detector_latency_s) if ctx.detector_latency_s is not None else secs
+        self.clock += used
+        self.ledger["detector_s"] = used
+        self.ledger["detector_wall_s"] = secs
         self.cheap = None
 
     # ---------------------------------------------------------- run-time signals

@@ -13,7 +13,8 @@ Pass criteria (all must hold; pre-registered):
   C1 every stage and condition complete for both models in both environments;
   C2 parse failures <= 5% of model calls per condition and model; no infrastructure failure left unresolved
      after one resume;
-  C3 projected session hours fit the available quota (reported; the runs are scheduled accordingly);
+  C3 runtime feasibility: for each model, the projected full-run session hours (with a 15% retry allowance)
+     fit within one account's weekly Kaggle GPU quota (QUOTA_H); models run on separate accounts;
   C4 all 26 frozen hashes match, and every confirm run recorded the same manifest;
   C5 zero rows, cache entries or frames from seeds 80-109;
   O1 executor agreement: for every executed pick whose grasp tag denotes the target (any policy, condition), the
@@ -44,6 +45,7 @@ SMOKE_SEEDS = {110, 111, 112}
 TEST_SEEDS = set(range(80, 110))
 FULL_SEEDS = 30
 PARSE_MAX = 0.05
+QUOTA_H = 30.0          # Kaggle weekly GPU quota per account (one model per account)
 PREREG = "9a67004"
 ORACLE_POLICIES = {"pf_validity_oracle", "pf_final_oracle"}
 
@@ -236,8 +238,9 @@ def main(argv=None):
     man, c4 = manifest_check(dirs, {"A": a.frozen_A, "B": a.frozen_B}, a.manifest)
     iso, c5 = isolation(dirs, a.frames)
     orc, oc = oracle_checks(dirs)
-    rep = dict(verdicts=dict(C1_complete=c1, C2_failures=c2, C4_manifest=c4, C5_isolation=c5, O1_O3_oracle=oc,
-                             all_pass=bool(c1 and c2 and c4 and c5 and oc)),
+    c3 = all(v["with_15pct_retries_h"] <= QUOTA_H for v in proj.values())
+    rep = dict(verdicts=dict(C1_complete=c1, C2_failures=c2, C3_runtime_feasible=c3, C4_manifest=c4, C5_isolation=c5,
+                             O1_O3_oracle=oc, all_pass=bool(c1 and c2 and c3 and c4 and c5 and oc)),
                completion=comp, failures=fail, runtime=rt, projection=proj, manifest=man, isolation=iso,
                oracle=orc, code=git_info())
     out = Path(a.out)

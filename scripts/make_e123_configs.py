@@ -2,6 +2,7 @@
 configuration (speed_scale, kappa, scenario list, test seeds), never in code.
     python scripts/make_e123_configs.py
 """
+import json
 from pathlib import Path
 
 import yaml
@@ -34,6 +35,8 @@ def make(env, cond, smoke):
         c["scenarios"] = MOVING[env]
     c["speed_scale"], c["kappa"] = sp, kappa
     c["condition"] = dict(name=cond, e3=e3, smoke=smoke)
+    # v8.6.4: fixed simulated detector latency, v8.5 median (protocol/detector_latency.json)
+    c["detector_latency_s"] = json.loads((ROOT / "protocol" / "detector_latency.json").read_text())[env]["detector_latency_s"]
     return c
 
 

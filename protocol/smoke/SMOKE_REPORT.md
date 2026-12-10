@@ -3,7 +3,7 @@ title: "Think More or Look Again? — E1–E3 smoke-test report (seeds 110–112
 date: "10 December 2026"
 ---
 
-**Verdict: all pre-registered smoke criteria pass for both models (C1, C2, C4, C5, O1–O3).** No outcome from the smoke seeds was analysed, and no test-seed (80–109) episode has been run.
+**Verdict: all pre-registered smoke criteria pass for both models (C1–C5, O1–O3).** *Revised 10 Dec: C3 added (section 4a); a detector-timing correction (v8.6.4, section 6a) and a verification run on the final code follow.* No outcome from the smoke seeds was analysed, and no test-seed (80–109) episode has been run.
 
 # 1. Runs
 
@@ -39,6 +39,16 @@ The highest parse-failure rate in any single condition and model was 0.03%. Pars
 
 - **Frozen artifacts:** all 26 hashes match `protocol/frozen_v85_manifest.json` (source commit `d57367b`), and every confirm run recorded the same manifest.
 - **Isolation:** zero result rows, cache entries or frames from seeds 80–109.
+
+# 4a. Runtime feasibility (C3): pass
+C3 requires that, for each model, the projected full-run session hours with a 15% retry allowance fit one account's weekly Kaggle GPU quota (30 h). Each model runs on its own account.
+
+| Model | Projection with retries | Basis | Within 30 h |
+|---|---|---|---|
+| InternVL | 10.4 h | measured on v8.6.3 | yes |
+| Qwen | about 10 h | oracle CPU time removed from the v8.6.2 measurement | yes |
+
+C3 was evaluated at the smoke stage but omitted from the first version of this report. The Qwen figure will be replaced by the measurement from the verification run on the final code.
 
 # 5. Oracle criteria (O1–O3): pass
 
@@ -77,6 +87,26 @@ The InternVL smoke run, on v8.6.3, confirms the gain on the GPU:
 
 Each model needs one or two 11 h Kaggle sessions. The two models run in parallel on two accounts.
 
+# 6a. Detector timing and the final code (v8.6.4)
+Auditing whether CPU contention could affect outcomes found one load-dependent input to the simulated clock: the detector's measured wall time. Model-call latency comes from the fitted latency model, and looks and re-localizations use fixed times.
+
+Detector seconds per episode in ENV-A (median / p90):
+
+| Run | Median | p90 |
+|---|---|---|
+| v8.5 | 0.26 s | 1.75 s |
+| InternVL smoke (v8.6.3) | 1.52 s | 2.58 s |
+| Qwen smoke (v8.6.2, CPU saturated) | 4.62 s | 18.4 s |
+
+All policies in an episode share the same detector time, so paired comparisons were unaffected. Absolute timing and moving-target graspability, however, depended on machine load.
+
+v8.6.4 fixes the simulated detector latency at the v8.5 median from the frozen ledgers: 0.247 s in ENV-A and 0.267 s in ENV-B. The measured time is logged for disclosure only. A test confirms that every policy gives identical decisions, times and outcomes whether the measured detector time is 0.05 s or 25 s.
+
+The verification run on the final code repeats the smoke test for both models and compares it with these runs. It reports:
+- decision-time distributions and graspability at action time, per policy;
+- κ re-selection;
+- utility and timing integrity in every row (V1–V3).
+
 # 7. Deviations since the pre-registration commit (`9a67004`)
 
 | Commit | Change | Type |
@@ -85,12 +115,13 @@ Each model needs one or two 11 h Kaggle sessions. The two models run in parallel
 | `6d79413` v8.6.2 | F3 gate withdrawn (all 16 comparisons confirmatory, Holm over the full family); reporting additions | reviewer decision |
 | `1e2d605` | notebook self-test shortened | infrastructure |
 | `68ac6ee` v8.6.3 | vectorised oracle landing check | performance only; outputs identical |
+| v8.6.4 | fixed simulated detector latency (v8.5 median); C3 verdict; verification script | timing correction; reported to reviewer |
 
 No frozen allocator, estimator, prompt, utility weight, selection threshold, baseline or registered statistical test has changed.
 
 # 8. Next step
 
-Full E1–E3 runs on seeds 80–109 with code `68ac6ee`:
+Verification run on the final code (v8.6.4) for both models, then the full E1–E3 runs on seeds 80–109 with that code:
 
 - Qwen and InternVL on separate Kaggle accounts, using the pre-registered plan `plan_e123.yaml`.
 - `scripts/e123_analysis.py` is then run once.

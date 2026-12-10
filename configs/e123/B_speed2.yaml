@@ -110,3 +110,4 @@ condition:
   name: speed2
   e3: true
   smoke: false
+detector_latency_s: 0.267

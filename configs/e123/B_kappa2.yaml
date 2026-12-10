@@ -114,3 +114,4 @@ condition:
   name: kappa2
   e3: false
   smoke: false
+detector_latency_s: 0.267

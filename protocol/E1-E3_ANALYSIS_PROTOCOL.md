@@ -198,3 +198,48 @@ This is a correction to the eligibility and reporting rule only. No allocator, e
 - **Speed:** each call is 45× faster.
 - **Runtime:** the Qwen full-run projection drops from 35.7 h to about 8.4 h, before server start-up and retries.
 - **Tests:** 210 pass; frozen hashes unchanged.
+
+---
+
+# Infrastructure correction v8.6.4 (10 Dec 2026, reviewer verification request; before any run on seeds 80–109)
+**Finding.** The reviewer asked whether reduced CPU contention could change timing and therefore physical outcomes. An audit of every increment to the simulated clock found that:
+- model-call latency comes from the fitted latency model (prompt and completion tokens × κ), never from wall time;
+- the fallback to measured time never fired: all 4,383 cached smoke calls carry token counts;
+- looks and re-localizations add fixed constants;
+- **the detector's latency, however, was its measured wall time and was added to the clock.** That is load-dependent.
+
+Per-episode detector seconds in ENV-A, as median / p90:
+
+| Run | Median | p90 |
+|---|---|---|
+| v8.5 | 0.26 s | 1.75 s |
+| InternVL smoke, v8.6.3 | 1.52 s | 2.58 s |
+| Qwen smoke, v8.6.2 (CPU saturated) | 4.62 s | 18.4 s |
+
+All policies in an episode share one cached detector time, so paired comparisons were unaffected. Absolute timing, however, and with it moving-target graspability, depended on machine load.
+
+**Correction.** The simulated detector latency is fixed at the v8.5 median from the frozen ledgers (validation and test, both models; `protocol/detector_latency.json`):
+- ENV-A: 0.247 s, from 1,040 episodes;
+- ENV-B: 0.267 s, from 480 episodes.
+
+The measured wall time is logged as `detector_wall_s` for disclosure only. The simulated clock is now fully load-independent:
+- fixed detector latency;
+- latency-model call times;
+- fixed look and re-localization times.
+
+`tests/test_v861.py::test_simulated_clock_independent_of_detector_wall_time` verifies this: every confirm policy, E3 variants included, gives identical decisions, times and outcomes whether the measured detector time is 0.05 s or 25 s.
+
+No frozen allocator, estimator, prompt, utility weight, threshold, baseline or registered test is changed. The frozen policies were calibrated with measured detector times whose median this value equals.
+
+**Verification (reviewer request).** A smoke run on the final code for both models, seeds 110–112 (outcomes not analysed). It is compared with the earlier smoke runs by `scripts/verify_vs_smoke.py`:
+- decision-time distributions and graspability at action time, per policy, before and after;
+- the part of the change explained by the detector correction;
+- κ re-selection before and after;
+- the integrity checks below, which must hold for every row.
+
+Integrity checks:
+- **V1:** utility recomputes exactly from the row's own fields.
+- **V2:** decision time equals the sum of the simulated time components.
+- **V3:** detector time equals the fixed value in every row.
+
+**C3 defined.** C3 is runtime feasibility: for each model, the projected full-run session hours (with a 15% retry allowance) must fit one account's weekly Kaggle quota (30 h). Each model runs on its own account.

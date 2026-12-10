@@ -170,7 +170,8 @@ def build_ctx(cfg, model_name, perception_cfg, est=None, final_mode="full"):
                detector=get_detector(cfg), det_threshold=cfg.get("detector", {}).get("threshold", DEFAULT_THRESHOLD),
                latency=lm, kappa=float(cfg.get("kappa", 1.0)), est=est, lam_w=lam.get("w", 1.0),
                lam_t=lam.get("t", 0.01), lam_c=lam.get("c", 0.0), final_mode=final_mode,
-               grasp_r=float(cfg.get("envb", {}).get("grasp_r", 0.05) if cfg.get("env", "A") == "B" else 0.03))
+               grasp_r=float(cfg.get("envb", {}).get("grasp_r", 0.05) if cfg.get("env", "A") == "B" else 0.03),
+               detector_latency_s=(float(cfg["detector_latency_s"]) if cfg.get("detector_latency_s") is not None else None))
 
 
 def perturbed(cfg):
