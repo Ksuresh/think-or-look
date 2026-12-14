@@ -1,0 +1,341 @@
+{
+ "verdicts": {
+  "C1_complete": true,
+  "C2_failures": true,
+  "C3_runtime_feasible": true,
+  "C4_manifest": true,
+  "C5_isolation": true,
+  "O1_O3_oracle": true,
+  "all_pass": true
+ },
+ "completion": {
+  "A/nominal/qwen3vl8b": {
+   "confirm_rows": 702,
+   "confirm_expected": 702,
+   "policies": 18,
+   "confirm_complete": true,
+   "kselect": "n/a",
+   "complete": true
+  },
+  "A/speed1.5/qwen3vl8b": {
+   "confirm_rows": 216,
+   "confirm_expected": 216,
+   "policies": 18,
+   "confirm_complete": true,
+   "kselect": "n/a",
+   "complete": true
+  },
+  "A/speed2/qwen3vl8b": {
+   "confirm_rows": 216,
+   "confirm_expected": 216,
+   "policies": 18,
+   "confirm_complete": true,
+   "kselect": "n/a",
+   "complete": true
+  },
+  "A/kappa1.5/qwen3vl8b": {
+   "confirm_rows": 624,
+   "confirm_expected": 624,
+   "policies": 16,
+   "confirm_complete": true,
+   "kselect": "done",
+   "complete": true
+  },
+  "A/kappa2/qwen3vl8b": {
+   "confirm_rows": 624,
+   "confirm_expected": 624,
+   "policies": 16,
+   "confirm_complete": true,
+   "kselect": "done",
+   "complete": true
+  },
+  "A/combined/qwen3vl8b": {
+   "confirm_rows": 192,
+   "confirm_expected": 192,
+   "policies": 16,
+   "confirm_complete": true,
+   "kselect": "done",
+   "complete": true
+  },
+  "B/nominal/qwen3vl8b": {
+   "confirm_rows": 324,
+   "confirm_expected": 324,
+   "policies": 18,
+   "confirm_complete": true,
+   "kselect": "n/a",
+   "complete": true
+  },
+  "B/speed1.5/qwen3vl8b": {
+   "confirm_rows": 108,
+   "confirm_expected": 108,
+   "policies": 18,
+   "confirm_complete": true,
+   "kselect": "n/a",
+   "complete": true
+  },
+  "B/speed2/qwen3vl8b": {
+   "confirm_rows": 108,
+   "confirm_expected": 108,
+   "policies": 18,
+   "confirm_complete": true,
+   "kselect": "n/a",
+   "complete": true
+  },
+  "B/kappa1.5/qwen3vl8b": {
+   "confirm_rows": 288,
+   "confirm_expected": 288,
+   "policies": 16,
+   "confirm_complete": true,
+   "kselect": "done",
+   "complete": true
+  },
+  "B/kappa2/qwen3vl8b": {
+   "confirm_rows": 288,
+   "confirm_expected": 288,
+   "policies": 16,
+   "confirm_complete": true,
+   "kselect": "done",
+   "complete": true
+  },
+  "B/combined/qwen3vl8b": {
+   "confirm_rows": 96,
+   "confirm_expected": 96,
+   "policies": 16,
+   "confirm_complete": true,
+   "kselect": "done",
+   "complete": true
+  }
+ },
+ "failures": {
+  "A/nominal/qwen3vl8b": {
+   "model_calls": 729,
+   "parse_failures": 0,
+   "parse_failure_rate": 0.0,
+   "infra_failures_logged": 0,
+   "infra_unresolved": 0,
+   "errors": []
+  },
+  "A/speed1.5/qwen3vl8b": {
+   "model_calls": 229,
+   "parse_failures": 0,
+   "parse_failure_rate": 0.0,
+   "infra_failures_logged": 0,
+   "infra_unresolved": 0,
+   "errors": []
+  },
+  "A/speed2/qwen3vl8b": {
+   "model_calls": 225,
+   "parse_failures": 0,
+   "parse_failure_rate": 0.0,
+   "infra_failures_logged": 0,
+   "infra_unresolved": 0,
+   "errors": []
+  },
+  "A/kappa1.5/qwen3vl8b": {
+   "model_calls": 3631,
+   "parse_failures": 0,
+   "parse_failure_rate": 0.0,
+   "infra_failures_logged": 0,
+   "infra_unresolved": 0,
+   "errors": []
+  },
+  "A/kappa2/qwen3vl8b": {
+   "model_calls": 3626,
+   "parse_failures": 0,
+   "parse_failure_rate": 0.0,
+   "infra_failures_logged": 0,
+   "infra_unresolved": 0,
+   "errors": []
+  },
+  "A/combined/qwen3vl8b": {
+   "model_calls": 1173,
+   "parse_failures": 0,
+   "parse_failure_rate": 0.0,
+   "infra_failures_logged": 0,
+   "infra_unresolved": 0,
+   "errors": []
+  },
+  "B/nominal/qwen3vl8b": {
+   "model_calls": 337,
+   "parse_failures": 0,
+   "parse_failure_rate": 0.0,
+   "infra_failures_logged": 0,
+   "infra_unresolved": 0,
+   "errors": []
+  },
+  "B/speed1.5/qwen3vl8b": {
+   "model_calls": 118,
+   "parse_failures": 0,
+   "parse_failure_rate": 0.0,
+   "infra_failures_logged": 0,
+   "infra_unresolved": 0,
+   "errors": []
+  },
+  "B/speed2/qwen3vl8b": {
+   "model_calls": 114,
+   "parse_failures": 0,
+   "parse_failure_rate": 0.0,
+   "infra_failures_logged": 0,
+   "infra_unresolved": 0,
+   "errors": []
+  },
+  "B/kappa1.5/qwen3vl8b": {
+   "model_calls": 1663,
+   "parse_failures": 0,
+   "parse_failure_rate": 0.0,
+   "infra_failures_logged": 0,
+   "infra_unresolved": 0,
+   "errors": []
+  },
+  "B/kappa2/qwen3vl8b": {
+   "model_calls": 1661,
+   "parse_failures": 0,
+   "parse_failure_rate": 0.0,
+   "infra_failures_logged": 0,
+   "infra_unresolved": 0,
+   "errors": []
+  },
+  "B/combined/qwen3vl8b": {
+   "model_calls": 591,
+   "parse_failures": 0,
+   "parse_failure_rate": 0.0,
+   "infra_failures_logged": 0,
+   "infra_unresolved": 0,
+   "errors": []
+  }
+ },
+ "runtime": {
+  "A/nominal/qwen3vl8b": {
+   "smoke_episodes": 39,
+   "confirm_session_s": 567.9,
+   "s_per_episode": 14.56,
+   "fresh_model_calls": 268,
+   "kselect_session_s": 0.0,
+   "projected_full_h": 1.58
+  },
+  "A/speed1.5/qwen3vl8b": {
+   "smoke_episodes": 12,
+   "confirm_session_s": 188.0,
+   "s_per_episode": 15.67,
+   "fresh_model_calls": 81,
+   "kselect_session_s": 0.0,
+   "projected_full_h": 0.52
+  },
+  "A/speed2/qwen3vl8b": {
+   "smoke_episodes": 12,
+   "confirm_session_s": 194.9,
+   "s_per_episode": 16.24,
+   "fresh_model_calls": 81,
+   "kselect_session_s": 0.0,
+   "projected_full_h": 0.54
+  },
+  "A/kappa1.5/qwen3vl8b": {
+   "smoke_episodes": 39,
+   "confirm_session_s": 236.9,
+   "s_per_episode": 6.07,
+   "fresh_model_calls": 21,
+   "kselect_session_s": 599.7,
+   "projected_full_h": 0.82
+  },
+  "A/kappa2/qwen3vl8b": {
+   "smoke_episodes": 39,
+   "confirm_session_s": 236.8,
+   "s_per_episode": 6.07,
+   "fresh_model_calls": 16,
+   "kselect_session_s": 125.8,
+   "projected_full_h": 0.69
+  },
+  "A/combined/qwen3vl8b": {
+   "smoke_episodes": 12,
+   "confirm_session_s": 78.5,
+   "s_per_episode": 6.54,
+   "fresh_model_calls": 9,
+   "kselect_session_s": 227.8,
+   "projected_full_h": 0.28
+  },
+  "B/nominal/qwen3vl8b": {
+   "smoke_episodes": 18,
+   "confirm_session_s": 185.2,
+   "s_per_episode": 10.29,
+   "fresh_model_calls": 117,
+   "kselect_session_s": 0.0,
+   "projected_full_h": 0.51
+  },
+  "B/speed1.5/qwen3vl8b": {
+   "smoke_episodes": 6,
+   "confirm_session_s": 80.6,
+   "s_per_episode": 13.43,
+   "fresh_model_calls": 47,
+   "kselect_session_s": 0.0,
+   "projected_full_h": 0.22
+  },
+  "B/speed2/qwen3vl8b": {
+   "smoke_episodes": 6,
+   "confirm_session_s": 85.0,
+   "s_per_episode": 14.17,
+   "fresh_model_calls": 43,
+   "kselect_session_s": 0.0,
+   "projected_full_h": 0.24
+  },
+  "B/kappa1.5/qwen3vl8b": {
+   "smoke_episodes": 18,
+   "confirm_session_s": 79.6,
+   "s_per_episode": 4.42,
+   "fresh_model_calls": 3,
+   "kselect_session_s": 373.0,
+   "projected_full_h": 0.32
+  },
+  "B/kappa2/qwen3vl8b": {
+   "smoke_episodes": 18,
+   "confirm_session_s": 76.6,
+   "s_per_episode": 4.26,
+   "fresh_model_calls": 3,
+   "kselect_session_s": 107.5,
+   "projected_full_h": 0.24
+  },
+  "B/combined/qwen3vl8b": {
+   "smoke_episodes": 6,
+   "confirm_session_s": 33.8,
+   "s_per_episode": 5.63,
+   "fresh_model_calls": 9,
+   "kselect_session_s": 150.3,
+   "projected_full_h": 0.14
+  }
+ },
+ "projection": {
+  "qwen3vl8b": {
+   "session_h": 6.12,
+   "with_15pct_retries_h": 7.03,
+   "sessions_of_11h": 1
+  }
+ },
+ "manifest": {
+  "n_artifacts": 26,
+  "mismatches": [],
+  "source_commit": "d57367b6b0702b4d44af175164eb36ffbf41604d",
+  "every_run_recorded_this_manifest": true
+ },
+ "isolation": {
+  "test_seed_hits": []
+ },
+ "oracle": {
+  "O1_executed_picks": 2473,
+  "O1_disagreements": 0,
+  "O1_examples": [],
+  "O2_questions": 2996,
+  "O2_mismatches": 0,
+  "O2_examples": [],
+  "O3_non_oracle_policies_using_oracle": 0
+ },
+ "code": {
+  "head": "25f070e",
+  "commits_since_preregistration": [
+   "25f070e v8.6.4: fixed simulated detector latency (clock load-independent); C3 verdict; verification script; smoke report rev 1",
+   "a48662c E1-E3 smoke report: both models pass C1-C5 and O1-O3 (seeds 110-112; outcomes not analysed)",
+   "68ac6ee v8.6.3: vectorised oracle landing check (performance only, identical outputs); Qwen smoke report",
+   "1e2d605 notebook: quick self-test only (end-to-end mock tests run before commit)",
+   "6d79413 v8.6.2: reviewer decision on F3 eligibility (reporting rule only; no allocator, estimator, prompt, weight, baseline or registered test changed)",
+   "5a4bbba v8.6.1: reviewer clarifications before the E1-E3 smoke test (no frozen artifact, prompt, weight, threshold, baseline or registered test changed)"
+  ]
+ }
+}
