@@ -243,3 +243,30 @@ Integrity checks:
 - **V3:** detector time equals the fixed value in every row.
 
 **C3 defined.** C3 is runtime feasibility: for each model, the projected full-run session hours (with a 15% retry allowance) must fit one account's weekly Kaggle quota (30 h). Each model runs on its own account.
+
+---
+
+# Simulation timing-model amendment (v8.6.4; approved by the reviewer, 15 Dec 2026)
+This entry formally records the v8.6.4 infrastructure correction above as an amendment to the simulation timing model.
+
+**Timing model, for the methodology.** The simulated decision clock of every episode is the sum of these components, and nothing else:
+
+1. **Front-end time:** 0.5 s.
+2. **Detector latency:** fixed at **0.247 s (ENV-A)** and **0.267 s (ENV-B)**. These are the medians of the per-episode detector times recorded in the frozen v8.5 validation and test ledgers, both models (`protocol/detector_latency.json`; 1,040 and 480 episodes).
+3. **Model-call latencies:** predicted by the frozen fitted latency model from prompt and completion tokens, multiplied by κ under the latency shifts.
+4. **Fixed costs:** fixed look and re-localization costs.
+
+No measured wall time enters the simulated clock.
+
+**What was there before.** Before v8.6.4, item 2 was the detector's measured wall time, which depended on machine load. ENV-A median / p90 per episode: v8.5 0.26 / 1.75 s; smoke runs 1.52 / 2.58 s and 4.62 / 18.4 s.
+
+**Disclosure.** The measured detector wall time of every episode is preserved in each result row as `ledger.detector_wall_s`. It is reported descriptively.
+
+**Verification on v8.6.4, seeds 110–112, both models:**
+- C1–C5, O1–O3 and V1–V3 pass;
+- all 26 frozen hashes match;
+- no test seed was accessed.
+
+Reports are in `protocol/smoke/verify_v864/` and `protocol/smoke/VERIFICATION_NOTE_v864.md`.
+
+**Execution (reviewer, 15 Dec):** full E1–E3 runs on seeds 80–109 with code commit `25f070e`, Qwen first. InternVL proceeds after its v8.6.4 verification, which passed on 14 Dec. Test outcomes are not inspected during execution. Infrastructure failures and reruns are documented. `scripts/e123_analysis.py` is run once, after completeness and seed-isolation checks on both models.
