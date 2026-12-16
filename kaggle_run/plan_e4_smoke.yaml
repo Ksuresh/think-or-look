@@ -1,0 +1,27 @@
+# v8.7.0 E4 SMOKE (seeds 190-192, never analysed). Account A = Qwen, account B = InternVL.
+config: configs/e4/smoke_A_nominal.yaml
+accounts:
+  A:
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e4/smoke_A_nominal.yaml
+    stages:
+    - confirm
+  - model: qwen3vl8b
+    serve: Qwen/Qwen3-VL-8B-Instruct
+    config: configs/e4/smoke_B_nominal.yaml
+    stages:
+    - confirm
+  B:
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e4/smoke_A_nominal.yaml
+    stages:
+    - confirm
+    trust_remote_code: true
+  - model: internvl35-8b
+    serve: OpenGVLab/InternVL3_5-8B
+    config: configs/e4/smoke_B_nominal.yaml
+    stages:
+    - confirm
+    trust_remote_code: true

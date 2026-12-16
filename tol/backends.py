@@ -179,7 +179,7 @@ class CachedBackend:
                                         max_tokens, seed, kw.get("reasoning")]).encode()).hexdigest()
         if k in self.d:
             self.hits += 1
-            out = dict(self.d[k]); out["cache_hit"] = True
+            out = dict(self.d[k]); out["cache_hit"] = True; out["cache_key"] = k     # v8.7.0: E4 evidence check
             return out
         out = self.inner.generate(system, user_text, images, n, temperature, max_tokens, seed=seed, **kw)
         with self.lock:
@@ -187,7 +187,7 @@ class CachedBackend:
             self.d[k] = out
             with self.path.open("a") as fh:
                 fh.write(_json.dumps({"k": k, "v": out}) + "\n")
-        out = dict(out); out["cache_hit"] = False
+        out = dict(out); out["cache_hit"] = False; out["cache_key"] = k
         return out
 
 

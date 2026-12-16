@@ -836,7 +836,8 @@ def _frozen(cfg, model):
 def _cond(cfg):
     c = cfg.get("condition", {})
     return dict(name=c.get("name", "nominal"), kappa=float(cfg.get("kappa", 1.0)),
-                speed_scale=float(cfg.get("speed_scale", 1.0)), e3=bool(c.get("e3", True)))
+                speed_scale=float(cfg.get("speed_scale", 1.0)), e3=bool(c.get("e3", True)),
+                **({"e4": True} if c.get("e4") else {}))
 
 
 def stage_kselect(cfg, model, shard, workers):
@@ -888,6 +889,17 @@ def confirm_policies(cfg, model, ctx):
     pols = all_policies(sel["tau_esc"], sel["tau_budget"], learned["table"], learned["tree"], tree_pf, extras=True)
     shifted_latency = cond["kappa"] != 1.0
     allo = dataclasses.replace(base, declare_kappa=shifted_latency)          # declared kappa (primary)
+    if cond.get("e4"):
+        # v8.7.0 E4: five final-step arms on one upstream trajectory (the primary's). Every arm plans with the
+        # frozen probabilistic validity, so its model calls are cache hits of the primary's; only the
+        # final-action step differs. The primary runs first in each episode (dict order).
+        assert not shifted_latency and cond.get("speed_scale", 1.0) in (1.0, None), "E4 is nominal only"
+        pf = pols["allocator_probe_free"]
+        return {"allocator_probe_free": (pf, allo),                                          # Prob (registered)
+                "pf_final_always_rc": (pf, dataclasses.replace(allo, final_gate="always_rc")),   # RC (new)
+                "pf_final_none": (pf, dataclasses.replace(allo, validity_mode="prob", final_validity_mode="none")),
+                "pf_final_det": (pf, dataclasses.replace(allo, validity_mode="prob", final_validity_mode="det")),
+                "pf_final_oracle": (pf, dataclasses.replace(allo, validity_mode="prob", final_validity_mode="oracle"))}
     out = {"allocator_probe_free": (pols["allocator_probe_free"], allo),
            "allocator": (pols["allocator"], allo),
            "allocator_tree": (pols["allocator_tree"], base),
@@ -912,6 +924,14 @@ def confirm_policies(cfg, model, ctx):
             out[f"pf_final_{mode}"] = (pols["allocator_probe_free"],
                                        dataclasses.replace(allo, validity_mode="prob", final_validity_mode=mode))
     return out
+
+
+def e4_stratum(ep):
+    """E4 strata, by rule from the scenario specification (fixed before the runs): stale memory if the decision view
+    is a memory frame by design (S4, S10, B4), else moving if the target moves, else static."""
+    if getattr(ep, "stale_top", False):
+        return "stale_memory"
+    return "moving" if ep.target_speed > 0 else "static"
 
 
 def stage_confirm(cfg, model, shard, workers):
@@ -954,7 +974,8 @@ def stage_confirm(cfg, model, shard, workers):
                               evidence=[s.get("intervention", "look") for s in res.trace if s.get("step") in ("call", "look")],
                               ledger=res.ledger, wall_episode_s=round(time.time() - t0, 3),
                               validity_log=res.validity_log,
-                              validity_eval=res.validity_eval))
+                              validity_eval=res.validity_eval,
+                              **({"planning": res.planning, "e4_stratum": e4_stratum(ep)} if cond.get("e4") else {})))
         if failed:
             raise RuntimeError(f"{ep.key}: {len(failed)} policies failed: {failed[:3]}")
     t_start = time.time()

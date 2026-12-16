@@ -1,0 +1,3 @@
+ENV-A: 180 records, 0 differ
+ENV-B: 144 records, 0 differ
+IDENTICAL (except v8.7.0 logging fields and wall-clock timings)

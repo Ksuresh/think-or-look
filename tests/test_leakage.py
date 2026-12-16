@@ -182,11 +182,22 @@ def frozen(tmp_path_factory):
 
 @pytest.mark.parametrize("env,cond", [("A", "nominal"), ("A", "kappa1.5"), ("B", "nominal"), ("B", "kappa1.5")])
 def test_information_boundary(frozen, monkeypatch, env, cond):
+    _boundary(frozen[(env, cond)], monkeypatch, env, min_policies=10)
+
+
+@pytest.mark.parametrize("env", ["A", "B"])
+def test_information_boundary_e4(frozen, monkeypatch, env):
+    """v8.7.0: the same four checks on the E4 arms (always re-localize, Prob, NoRC, Det; Oracle audited as oracle)."""
+    cfg = dict(frozen[(env, "nominal")])
+    cfg["condition"] = dict(name="e4_nominal", e3=False, e4=True, smoke=True)
+    _boundary(cfg, monkeypatch, env, min_policies=4)
+
+
+def _boundary(cfg, monkeypatch, env, min_policies):
     from tol import oracle as oracle_mod
     from tol import pipeline as P
     from tol.env import SimEnv
     from tol.scenarios import make_episode
-    cfg = frozen[(env, cond)]
     P.verify_frozen(cfg)
     fams = ["S3", "S4", "S5", "S9"] if env == "A" else ["B3", "B4", "B5", "B9"]
     eps = [make_episode(f, s) for f in fams for s in (110, 111)]
@@ -240,7 +251,7 @@ def test_information_boundary(frozen, monkeypatch, env, cond):
         f, c = pols_clean[n]
         ep = next(e for e in eps if e.key == k)
         assert _signature(f(SimEnv(ep, c))) == s, f"{n} {k}: the post-decision logger changed a decision"
-    assert checked >= 10 * len(eps)
+    assert checked >= min_policies * len(eps)
 
 
 def test_oracle_is_truth():
