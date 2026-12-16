@@ -1,0 +1,28 @@
+{
+ "counts": {
+  "F1_E2_primary": 2,
+  "F2_E2_secondary": 12,
+  "F3_E1_primary": 16,
+  "F4_E1_secondary": 36,
+  "F5_E3": 6
+ },
+ "claims": {
+  "A: non-inferior to best fixed (0.10)": true,
+  "A: advantage under speed1.5": false,
+  "A: advantage under speed2": false,
+  "A: advantage under kappa1.5 (information-matched baselines)": false,
+  "A: advantage under kappa2 (information-matched baselines)": false,
+  "A: accounting for validity improves decisions": true,
+  "A: probabilistic validity better than deterministic": true,
+  "B: non-inferior to best fixed (0.10)": true,
+  "B: advantage under speed1.5": false,
+  "B: advantage under speed2": false,
+  "B: advantage under kappa1.5 (information-matched baselines)": false,
+  "B: advantage under kappa2 (information-matched baselines)": false,
+  "B: accounting for validity improves decisions": true,
+  "B: probabilistic validity better than deterministic": true,
+  "both environments: non-inferior": true
+ },
+ "disagree": [],
+ "incomplete": []
+}

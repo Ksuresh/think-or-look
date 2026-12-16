@@ -1,0 +1,102 @@
+env,model,subset,estimator,bin,n,mean_pred,frac_valid
+A,pooled,all,prob,0,4,0.0001,1.0
+A,pooled,all,prob,1,2,0.16318595696548954,0.0
+A,pooled,all,prob,4,3,0.4456581292685751,0.0
+A,pooled,all,prob,5,2,0.5633619792613223,0.0
+A,pooled,all,prob,6,5,0.6622555988339219,0.0
+A,pooled,all,prob,7,15,0.761443524332897,0.4666666666666667
+A,pooled,all,prob,8,91,0.8656199907910437,0.6813186813186813
+A,pooled,all,prob,9,534,0.9391865043545267,0.8895131086142322
+A,pooled,all,det,0,491,0.00010000000000000003,0.790224032586558
+A,pooled,all,det,9,165,0.9998999999999999,0.9696969696969697
+A,pooled,true target moving,prob,0,1,0.0001,1.0
+A,pooled,true target moving,prob,1,2,0.16318595696548954,0.0
+A,pooled,true target moving,prob,4,3,0.4456581292685751,0.0
+A,pooled,true target moving,prob,5,2,0.5633619792613223,0.0
+A,pooled,true target moving,prob,6,5,0.6622555988339219,0.0
+A,pooled,true target moving,prob,7,10,0.7568774753545778,0.2
+A,pooled,true target moving,prob,8,40,0.8610650849371282,0.3
+A,pooled,true target moving,prob,9,106,0.9367344729224645,0.4716981132075472
+A,pooled,true target moving,det,0,149,0.00010000000000000002,0.3288590604026846
+A,pooled,true target moving,det,9,20,0.9999,0.8
+A,pooled,true target static,prob,0,2,0.0001,1.0
+A,pooled,true target static,prob,7,5,0.770575622289535,1.0
+A,pooled,true target static,prob,8,49,0.8682940125686092,1.0
+A,pooled,true target static,prob,9,422,0.939982327710956,1.0
+A,pooled,true target static,det,0,334,9.999999999999999e-05,1.0
+A,pooled,true target static,det,9,144,0.9999,1.0
+A,qwen3vl8b,all,prob,0,2,0.0001,1.0
+A,qwen3vl8b,all,prob,1,1,0.1656610346986196,0.0
+A,qwen3vl8b,all,prob,4,2,0.45691019803913335,0.0
+A,qwen3vl8b,all,prob,5,1,0.5715766839873332,0.0
+A,qwen3vl8b,all,prob,6,2,0.6652439120079497,0.0
+A,qwen3vl8b,all,prob,7,6,0.7521791962706371,0.5
+A,qwen3vl8b,all,prob,8,35,0.8617064957253545,0.6285714285714286
+A,qwen3vl8b,all,prob,9,264,0.9436655569021597,0.8863636363636364
+A,qwen3vl8b,all,det,0,232,0.00010000000000000002,0.7887931034482759
+A,qwen3vl8b,all,det,9,81,0.9999,0.9629629629629629
+A,qwen3vl8b,true target moving,prob,0,1,0.0001,1.0
+A,qwen3vl8b,true target moving,prob,1,1,0.1656610346986196,0.0
+A,qwen3vl8b,true target moving,prob,4,2,0.45691019803913335,0.0
+A,qwen3vl8b,true target moving,prob,5,1,0.5715766839873332,0.0
+A,qwen3vl8b,true target moving,prob,6,2,0.6652439120079497,0.0
+A,qwen3vl8b,true target moving,prob,7,4,0.7435499453303616,0.25
+A,qwen3vl8b,true target moving,prob,8,19,0.8574608327880587,0.3157894736842105
+A,qwen3vl8b,true target moving,prob,9,57,0.9415178772650109,0.49122807017543857
+A,qwen3vl8b,true target moving,det,0,73,0.00010000000000000002,0.3424657534246575
+A,qwen3vl8b,true target moving,det,9,14,0.9999000000000001,0.7857142857142857
+A,qwen3vl8b,true target static,prob,0,1,0.0001,1.0
+A,qwen3vl8b,true target static,prob,7,2,0.7694376981511886,1.0
+A,qwen3vl8b,true target static,prob,8,16,0.8667482204633932,1.0
+A,qwen3vl8b,true target static,prob,9,205,0.9443361830942527,1.0
+A,qwen3vl8b,true target static,det,0,157,9.999999999999999e-05,1.0
+A,qwen3vl8b,true target static,det,9,67,0.9999000000000001,1.0
+A,internvl35-8b,all,prob,0,2,0.0001,1.0
+A,internvl35-8b,all,prob,1,1,0.16071087923235947,0.0
+A,internvl35-8b,all,prob,4,1,0.4231539917274587,0.0
+A,internvl35-8b,all,prob,5,1,0.5551472745353112,0.0
+A,internvl35-8b,all,prob,6,3,0.6602633900512368,0.0
+A,internvl35-8b,all,prob,7,9,0.7676197430410702,0.4444444444444444
+A,internvl35-8b,all,prob,8,56,0.8680659252070999,0.7142857142857143
+A,internvl35-8b,all,prob,9,270,0.9348069863079522,0.8925925925925926
+A,internvl35-8b,all,det,0,259,0.00010000000000000002,0.7915057915057915
+A,internvl35-8b,all,det,9,84,0.9998999999999999,0.9761904761904762
+A,internvl35-8b,true target moving,prob,1,1,0.16071087923235947,0.0
+A,internvl35-8b,true target moving,prob,4,1,0.4231539917274587,0.0
+A,internvl35-8b,true target moving,prob,5,1,0.5551472745353112,0.0
+A,internvl35-8b,true target moving,prob,6,3,0.6602633900512368,0.0
+A,internvl35-8b,true target moving,prob,7,6,0.7657624953707223,0.16666666666666666
+A,internvl35-8b,true target moving,prob,8,21,0.8643260749767627,0.2857142857142857
+A,internvl35-8b,true target moving,prob,9,49,0.9311701046056244,0.4489795918367347
+A,internvl35-8b,true target moving,det,0,76,0.00010000000000000003,0.3157894736842105
+A,internvl35-8b,true target moving,det,9,6,0.9999000000000001,0.8333333333333334
+A,internvl35-8b,true target static,prob,0,1,0.0001,1.0
+A,internvl35-8b,true target static,prob,7,3,0.771334238381766,1.0
+A,internvl35-8b,true target static,prob,8,33,0.869043487528714,1.0
+A,internvl35-8b,true target static,prob,9,217,0.9358692385239707,1.0
+A,internvl35-8b,true target static,det,0,177,0.00010000000000000002,1.0
+A,internvl35-8b,true target static,det,9,77,0.9998999999999998,1.0
+B,pooled,all,prob,8,257,0.8457519459350501,0.6809338521400778
+B,pooled,all,det,0,65,0.00010000000000000002,0.1076923076923077
+B,pooled,all,det,9,192,0.9999000000000001,0.875
+B,pooled,true target moving,prob,8,92,0.8475558801206553,0.14130434782608695
+B,pooled,true target moving,det,0,65,0.00010000000000000002,0.1076923076923077
+B,pooled,true target moving,det,9,27,0.9999,0.2222222222222222
+B,pooled,true target static,prob,8,158,0.8446911936135028,0.9810126582278481
+B,pooled,true target static,det,9,158,0.9998999999999999,0.9810126582278481
+B,qwen3vl8b,all,prob,8,122,0.8512924057326466,0.6967213114754098
+B,qwen3vl8b,all,det,0,29,9.999999999999998e-05,0.06896551724137931
+B,qwen3vl8b,all,det,9,93,0.9998999999999999,0.8924731182795699
+B,qwen3vl8b,true target moving,prob,8,44,0.8521701387257438,0.18181818181818182
+B,qwen3vl8b,true target moving,det,0,29,9.999999999999998e-05,0.06896551724137931
+B,qwen3vl8b,true target moving,det,9,15,0.9999000000000001,0.4
+B,qwen3vl8b,true target static,prob,8,76,0.8506898995985057,0.9868421052631579
+B,qwen3vl8b,true target static,det,9,76,0.9998999999999999,0.9868421052631579
+B,internvl35-8b,all,prob,8,135,0.8407450118957406,0.6666666666666666
+B,internvl35-8b,all,det,0,36,9.999999999999999e-05,0.1388888888888889
+B,internvl35-8b,all,det,9,99,0.9999,0.8585858585858586
+B,internvl35-8b,true target moving,prob,8,48,0.843326143065991,0.10416666666666667
+B,internvl35-8b,true target moving,det,0,36,9.999999999999999e-05,0.1388888888888889
+B,internvl35-8b,true target moving,det,9,12,0.9999000000000001,0.0
+B,internvl35-8b,true target static,prob,8,82,0.8391314173347197,0.975609756097561
+B,internvl35-8b,true target static,det,9,82,0.9999,0.975609756097561

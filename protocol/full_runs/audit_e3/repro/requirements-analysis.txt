@@ -1,0 +1,6 @@
+# versions used for the registered run (16 Dec 2026, 01:01 UTC) and for this audit; Python 3.13.18
+numpy==2.5.3
+pandas==3.0.5
+scipy==1.18.1
+scikit-learn==1.9.1
+matplotlib        # audit figures only
