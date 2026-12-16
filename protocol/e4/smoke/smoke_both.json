@@ -1,0 +1,186 @@
+{
+ "integrity": {
+  "A/qwen3vl8b": {
+   "rows": 195,
+   "unique": 195,
+   "expected": 195,
+   "missing": 0,
+   "extra": 0,
+   "duplicates": 0,
+   "seeds_outside_block": [],
+   "code_version": "v8.7.0",
+   "manifest_ok": true,
+   "policies_ok": true,
+   "infra_errors_logged": 0,
+   "model_calls_primary": 33,
+   "parse_failures": 0,
+   "parse_rate": 0.0,
+   "detector_not_fixed": 0,
+   "sessions": 1,
+   "session_wall_s": [
+    351.0
+   ],
+   "upstream_sha_mismatch_episodes": 0,
+   "call_key_mismatch_episodes": 0,
+   "null_call_keys": 0,
+   "fresh_calls_in_non_primary_arms": 0,
+   "oracle_queries_upstream": 0,
+   "oracle_queries_non_oracle_arms": 0,
+   "oracle_queries_oracle_arm": 126,
+   "branch_disagreements": 0,
+   "prob_rc_vs_rc_arm_disagreements": 0,
+   "rc_arm_direct_acts": 0,
+   "stratum_missing": 0,
+   "pass": true
+  },
+  "A/internvl35-8b": {
+   "rows": 195,
+   "unique": 195,
+   "expected": 195,
+   "missing": 0,
+   "extra": 0,
+   "duplicates": 0,
+   "seeds_outside_block": [],
+   "code_version": "v8.7.0",
+   "manifest_ok": true,
+   "policies_ok": true,
+   "infra_errors_logged": 0,
+   "model_calls_primary": 37,
+   "parse_failures": 0,
+   "parse_rate": 0.0,
+   "detector_not_fixed": 0,
+   "sessions": 1,
+   "session_wall_s": [
+    369.2
+   ],
+   "upstream_sha_mismatch_episodes": 0,
+   "call_key_mismatch_episodes": 0,
+   "null_call_keys": 0,
+   "fresh_calls_in_non_primary_arms": 0,
+   "oracle_queries_upstream": 0,
+   "oracle_queries_non_oracle_arms": 0,
+   "oracle_queries_oracle_arm": 146,
+   "branch_disagreements": 0,
+   "prob_rc_vs_rc_arm_disagreements": 0,
+   "rc_arm_direct_acts": 0,
+   "stratum_missing": 0,
+   "pass": true
+  },
+  "B/qwen3vl8b": {
+   "rows": 90,
+   "unique": 90,
+   "expected": 90,
+   "missing": 0,
+   "extra": 0,
+   "duplicates": 0,
+   "seeds_outside_block": [],
+   "code_version": "v8.7.0",
+   "manifest_ok": true,
+   "policies_ok": true,
+   "infra_errors_logged": 0,
+   "model_calls_primary": 15,
+   "parse_failures": 0,
+   "parse_rate": 0.0,
+   "detector_not_fixed": 0,
+   "sessions": 1,
+   "session_wall_s": [
+    86.6
+   ],
+   "upstream_sha_mismatch_episodes": 0,
+   "call_key_mismatch_episodes": 0,
+   "null_call_keys": 0,
+   "fresh_calls_in_non_primary_arms": 0,
+   "oracle_queries_upstream": 0,
+   "oracle_queries_non_oracle_arms": 0,
+   "oracle_queries_oracle_arm": 51,
+   "branch_disagreements": 0,
+   "prob_rc_vs_rc_arm_disagreements": 0,
+   "rc_arm_direct_acts": 0,
+   "stratum_missing": 0,
+   "pass": true
+  },
+  "B/internvl35-8b": {
+   "rows": 90,
+   "unique": 90,
+   "expected": 90,
+   "missing": 0,
+   "extra": 0,
+   "duplicates": 0,
+   "seeds_outside_block": [],
+   "code_version": "v8.7.0",
+   "manifest_ok": true,
+   "policies_ok": true,
+   "infra_errors_logged": 0,
+   "model_calls_primary": 15,
+   "parse_failures": 0,
+   "parse_rate": 0.0,
+   "detector_not_fixed": 0,
+   "sessions": 1,
+   "session_wall_s": [
+    119.7
+   ],
+   "upstream_sha_mismatch_episodes": 0,
+   "call_key_mismatch_episodes": 0,
+   "null_call_keys": 0,
+   "fresh_calls_in_non_primary_arms": 0,
+   "oracle_queries_upstream": 0,
+   "oracle_queries_non_oracle_arms": 0,
+   "oracle_queries_oracle_arm": 62,
+   "branch_disagreements": 0,
+   "prob_rc_vs_rc_arm_disagreements": 0,
+   "rc_arm_direct_acts": 0,
+   "stratum_missing": 0,
+   "pass": true
+  },
+  "all_pass": true
+ },
+ "runtime": {
+  "A/qwen3vl8b": {
+   "smoke_episodes": 39,
+   "smoke_wall_s": 351.0,
+   "s_per_episode_all_arms": 9.0,
+   "test_episodes": 1300,
+   "projected_test_hours": 3.25
+  },
+  "A/internvl35-8b": {
+   "smoke_episodes": 39,
+   "smoke_wall_s": 369.2,
+   "s_per_episode_all_arms": 9.47,
+   "test_episodes": 1300,
+   "projected_test_hours": 3.42
+  },
+  "B/qwen3vl8b": {
+   "smoke_episodes": 18,
+   "smoke_wall_s": 86.6,
+   "s_per_episode_all_arms": 4.81,
+   "test_episodes": 1200,
+   "projected_test_hours": 1.6
+  },
+  "B/internvl35-8b": {
+   "smoke_episodes": 18,
+   "smoke_wall_s": 119.7,
+   "s_per_episode_all_arms": 6.65,
+   "test_episodes": 1200,
+   "projected_test_hours": 2.22
+  },
+  "projected_total_hours_per_model": {
+   "qwen3vl8b": 4.85,
+   "internvl35-8b": 5.64
+  },
+  "C3_within_one_12h_session": {
+   "qwen3vl8b": true,
+   "internvl35-8b": true
+  }
+ },
+ "analysis_dry_run": {
+  "exit_code": 0,
+  "files": [
+   "e4_adaptivity.csv",
+   "e4_outcomes.csv",
+   "e4_results.json",
+   "e4_sensitivity.csv"
+  ],
+  "error": null
+ },
+ "smoke_pass": true
+}

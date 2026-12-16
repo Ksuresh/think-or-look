@@ -1,0 +1,31 @@
+env,arm,model,final_steps,n_act,n_rc,n_abstain,rate_act,rate_rc,rate_abstain,n_act_valid,n_act_invalid,p_valid_given_act,n_rc_valid,n_rc_invalid,p_valid_given_rc,n_abstain_valid,n_abstain_invalid,p_valid_given_abstain,A1,A2_diff,A2_ci95,A2,A2_evaluable,adaptive,A2_boot_valid_reps
+A,RC,both (registered),65,0,65,0,0.0,1.0,0.0,0,0,,53,12,0.8153846153846154,0,0,,False,,,False,False,False,
+A,RC,internvl35-8b,35,0,35,0,0.0,1.0,0.0,0,0,,29,6,0.8285714285714286,0,0,,False,,,False,False,False,
+A,RC,qwen3vl8b,30,0,30,0,0.0,1.0,0.0,0,0,,24,6,0.8,0,0,,False,,,False,False,False,
+A,NoRC,both (registered),65,64,0,1,0.9846153846153847,0.0,0.015384615384615385,52,12,0.8125,0,0,,1,0,1.0,False,,,False,False,False,
+A,NoRC,internvl35-8b,35,34,0,1,0.9714285714285714,0.0,0.02857142857142857,28,6,0.8235294117647058,0,0,,1,0,1.0,False,,,False,False,False,
+A,NoRC,qwen3vl8b,30,30,0,0,1.0,0.0,0.0,24,6,0.8,0,0,,0,0,,False,,,False,False,False,
+A,Prob,both (registered),65,0,64,1,0.0,0.9846153846153847,0.015384615384615385,0,0,,52,12,0.8125,1,0,1.0,False,,,False,False,False,
+A,Prob,internvl35-8b,35,0,34,1,0.0,0.9714285714285714,0.02857142857142857,0,0,,28,6,0.8235294117647058,1,0,1.0,False,,,False,False,False,
+A,Prob,qwen3vl8b,30,0,30,0,0.0,1.0,0.0,0,0,,24,6,0.8,0,0,,False,,,False,False,False,
+A,Det,both (registered),65,15,49,1,0.23076923076923078,0.7538461538461538,0.015384615384615385,15,0,1.0,37,12,0.7551020408163265,1,0,1.0,True,0.24489795918367352,"[0.08333333333333337, 0.41860465116279066]",True,True,True,10000.0
+A,Det,internvl35-8b,35,8,26,1,0.22857142857142856,0.7428571428571429,0.02857142857142857,8,0,1.0,20,6,0.7692307692307693,1,0,1.0,True,0.23076923076923073,"[0.07999999999999996, 0.4]",True,True,True,9998.0
+A,Det,qwen3vl8b,30,7,23,0,0.23333333333333334,0.7666666666666667,0.0,7,0,1.0,17,6,0.7391304347826086,0,0,,True,0.26086956521739135,"[0.09090909090909094, 0.44999999999999996]",True,True,True,9994.0
+A,Oracle,both (registered),65,52,12,1,0.8,0.18461538461538463,0.015384615384615385,52,0,1.0,0,12,0.0,1,0,1.0,True,1.0,"[1.0, 1.0]",True,True,True,9987.0
+A,Oracle,internvl35-8b,35,28,6,1,0.8,0.17142857142857143,0.02857142857142857,28,0,1.0,0,6,0.0,1,0,1.0,True,1.0,"[1.0, 1.0]",True,True,True,9986.0
+A,Oracle,qwen3vl8b,30,24,6,0,0.8,0.2,0.0,24,0,1.0,0,6,0.0,0,0,,True,1.0,"[1.0, 1.0]",True,True,True,9989.0
+B,RC,both (registered),26,0,26,0,0.0,1.0,0.0,0,0,,17,9,0.6538461538461539,0,0,,False,,,False,False,False,
+B,RC,internvl35-8b,14,0,14,0,0.0,1.0,0.0,0,0,,8,6,0.5714285714285714,0,0,,False,,,False,False,False,
+B,RC,qwen3vl8b,12,0,12,0,0.0,1.0,0.0,0,0,,9,3,0.75,0,0,,False,,,False,False,False,
+B,NoRC,both (registered),26,26,0,0,1.0,0.0,0.0,17,9,0.6538461538461539,0,0,,0,0,,False,,,False,False,False,
+B,NoRC,internvl35-8b,14,14,0,0,1.0,0.0,0.0,8,6,0.5714285714285714,0,0,,0,0,,False,,,False,False,False,
+B,NoRC,qwen3vl8b,12,12,0,0,1.0,0.0,0.0,9,3,0.75,0,0,,0,0,,False,,,False,False,False,
+B,Prob,both (registered),26,0,26,0,0.0,1.0,0.0,0,0,,17,9,0.6538461538461539,0,0,,False,,,False,False,False,
+B,Prob,internvl35-8b,14,0,14,0,0.0,1.0,0.0,0,0,,8,6,0.5714285714285714,0,0,,False,,,False,False,False,
+B,Prob,qwen3vl8b,12,0,12,0,0.0,1.0,0.0,0,0,,9,3,0.75,0,0,,False,,,False,False,False,
+B,Det,both (registered),26,20,6,0,0.7692307692307693,0.23076923076923078,0.0,17,3,0.85,0,6,0.0,0,0,,True,0.85,"[0.6111111111111112, 1.0]",True,True,True,9893.0
+B,Det,internvl35-8b,14,10,4,0,0.7142857142857143,0.2857142857142857,0.0,8,2,0.8,0,4,0.0,0,0,,True,,,False,False,False,
+B,Det,qwen3vl8b,12,10,2,0,0.8333333333333334,0.16666666666666666,0.0,9,1,0.9,0,2,0.0,0,0,,True,,,False,False,False,
+B,Oracle,both (registered),26,17,9,0,0.6538461538461539,0.34615384615384615,0.0,17,0,1.0,0,9,0.0,0,0,,True,1.0,"[1.0, 1.0]",True,True,True,9996.0
+B,Oracle,internvl35-8b,14,8,6,0,0.5714285714285714,0.42857142857142855,0.0,8,0,1.0,0,6,0.0,0,0,,True,1.0,"[1.0, 1.0]",True,True,True,9995.0
+B,Oracle,qwen3vl8b,12,9,3,0,0.75,0.25,0.0,9,0,1.0,0,3,0.0,0,0,,True,,,False,False,False,
