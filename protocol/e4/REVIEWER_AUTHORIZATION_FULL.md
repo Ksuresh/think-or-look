@@ -23,3 +23,9 @@ E1-E3 results and is not used in any analysis.
    confidence intervals, TOST results and the cost-sensitivity analysis (labelled as approved on 16 Dec).
 
 No manuscript edits until the reviewer has reviewed the complete E4 results.
+
+## Execution account (17 Dec 2026, 06:41 IST)
+The author's Kaggle GPU quota is exhausted, so the reviewer runs the full block on his own Kaggle account with the same
+code zip (git archive of 1f7c859) and input dataset. The notebook copy protocol/e4/tol_kaggle_e4_full.ipynb differs from
+the registered kaggle_run/tol_kaggle_e4.ipynb only in the preset PLAN line and the header text (cells 0-1). No protocol
+impact. Every record carries code_version v8.7.0 and the frozen-manifest hash, which the integrity check verifies.
