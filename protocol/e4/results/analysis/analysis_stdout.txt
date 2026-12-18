@@ -1,0 +1,5 @@
+A C1 Prob - RC: +0.0000 [+0.0000, +0.0001] p_holm=2.127e-06 reject=True
+A C2 Oracle - RC: +0.0116 [+0.0073, +0.0159] p_holm=1.517e-07 reject=True
+B C1 Prob - RC: +0.0000 [-0.0000, +0.0000] p_holm=0.1588 reject=False
+B C2 Oracle - RC: +0.0224 [+0.0163, +0.0285] p_holm=1.089e-12 reject=True
+wrote protocol/e4/results/analysis
